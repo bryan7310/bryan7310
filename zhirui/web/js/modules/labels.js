@@ -111,6 +111,19 @@ function lblPrinters() {
   if (!out.some(x => /1324D/.test(x.printer))) add('GP-1324D', LBL_FALLBACK);
   return out;
 }
+/** 這台標籤機的列印方向（記在 settings/labels.hostRot；沒設過＝左轉 90°：標籤機進紙方向是 40 mm 寬） */
+const rotOf = printer => (cfg().hostRot || {})[printer] || 'left';
+/** 把每張標籤轉 90°：紙張寬高對調，每張外面包一層，裡面的標籤旋轉後貼齊左上角 */
+function rotated(css, bodyHtml, rot) {
+  const pg = /@page\s*\{\s*size:\s*([\d.]+)mm\s+([\d.]+)mm/.exec(css);
+  if (rot === 'none' || !pg) return [css, bodyHtml];
+  const W = +pg[1], H = +pg[2];
+  const tf = rot === 'left' ? `top:${W}mm;left:0;transform:rotate(-90deg)` : `top:0;left:${H}mm;transform:rotate(90deg)`;
+  const c2 = css.replace(pg[0], `@page{size:${H}mm ${W}mm`) + `.zrrot{position:relative;width:${H}mm;height:${W}mm;overflow:hidden;page-break-after:always;break-after:page}.zrrot:last-of-type{page-break-after:auto;break-after:auto}.zrrot>*{position:absolute;${tf};transform-origin:0 0;margin:0!important;page-break-after:auto!important;break-after:auto!important}`;
+  const t = document.createElement('template'); t.innerHTML = bodyHtml;
+  for (const n of [...t.content.children]) { if (n.tagName === 'SCRIPT') continue; const w = document.createElement('div'); w.className = 'zrrot'; n.replaceWith(w); w.append(n); }
+  return [c2, t.innerHTML];
+}
 function outPrint(title, css, bodyHtml, opts = {}) {
   const ps = lblPrinters(); const pg = /@page\s*\{\s*size:\s*([\d.]+)mm\s+([\d.]+)mm/.exec(css); const paper = pg ? `${+pg[1]} × ${+pg[2]} mm` : '';
   const saved = cfg().hostPrinter; const def = ps.find(x => x.printer === saved) || ps.find(x => /1324D/.test(x.printer)) || ps[0];
@@ -120,20 +133,28 @@ function outPrint(title, css, bodyHtml, opts = {}) {
     title: '列印標籤', width: 480,
     body: `<p style="margin:0 0 10px"><b>${esc(title)}</b>${pages ? `　共 ${pages} 張` : ''}</p>
       <div class="f"><label for="op-p">印表機</label><select id="op-p">${ps.map(x => `<option value="${esc(x.printer)}" ${x === def ? 'selected' : ''}>${esc(x.name)}（${esc(x.printer)}）</option>`).join('')}</select></div>
-      <p style="margin:10px 0 0">紙張：<b>${esc(paper || '照標籤大小')}</b>，邊界 0，縮放 100%</p>
+      <div class="f" style="margin-top:10px"><label>列印方向</label><div class="chips" style="margin:0" id="op-rot">${[['left', '左轉 90°'], ['none', '不轉'], ['right', '右轉 90°']].map(([v, t]) => `<button type="button" class="chip ${v === rotOf(def?.printer) ? 'on' : ''}" data-rot="${v}">${t}</button>`).join('')}</div></div>
+      <p style="margin:10px 0 0">紙張：<b id="op-paper">${esc(paper || '照標籤大小')}</b>，邊界 0，縮放 100%</p>
       <p class="muted small" style="margin:6px 0 0">「主機直接列印」交給伺服器電腦上的列印小幫手印，不用再按 Ctrl+P 選紙張。</p>`,
     footer: '<button class="btn ghost" id="op-br">用瀏覽器列印</button><span class="sp"></span><button class="btn" data-close>取消</button><button class="btn pri" id="op-go">主機直接列印</button>',
     onClose: () => { if (!done && opts.win && !opts.win.closed) opts.win.close(); },
   });
+  let rot = rotOf(def?.printer);
+  const paperTxt = () => pg ? (rot === 'none' ? `${+pg[1]} × ${+pg[2]} mm` : `${+pg[2]} × ${+pg[1]} mm（內容${rot === 'left' ? '左' : '右'}轉 90°）`) : '照標籤大小';
+  const setRot = v => { rot = v; m.el.querySelectorAll('[data-rot]').forEach(b => b.classList.toggle('on', b.dataset.rot === v)); m.el.querySelector('#op-paper').textContent = paperTxt(); };
+  setRot(rot);
+  m.el.querySelectorAll('[data-rot]').forEach(b => b.onclick = () => setRot(b.dataset.rot));
+  m.el.querySelector('#op-p').onchange = ev => setRot(rotOf(ev.target.value));
   m.el.querySelector('#op-br').onclick = () => { done = true; m.close(); printHTML(title, css, bodyHtml, opts); };
   m.el.querySelector('#op-go').onclick = async ev => {
     const printer = m.el.querySelector('#op-p').value; if (!printer) return toast('先選印表機');
     ev.target.disabled = true;
-    const html = `<!doctype html><html lang="zh-Hant"><head><meta charset="utf-8"><title>${esc(title)}</title><style>${css}</style></head><body>${bodyHtml}</body></html>`;
+    const [c2, b2] = rotated(css, bodyHtml, rot);
+    const html = `<!doctype html><html lang="zh-Hant"><head><meta charset="utf-8"><title>${esc(title)}</title><style>${c2}</style></head><body>${b2}</body></html>`;
     const id = uid('pj');
     try {
       await store.save('printjobs', id, { status: 'queued', no: title, what: title, printer, html, by: store.user.name, at: new Date().toISOString() });
-      if (cfg().hostPrinter !== printer) store.saveSetting('labels', { ...cfg(), hostPrinter: printer }).catch(() => {});
+      if (cfg().hostPrinter !== printer || rotOf(printer) !== rot) store.saveSetting('labels', { ...cfg(), hostPrinter: printer, hostRot: { ...(cfg().hostRot || {}), [printer]: rot } }).catch(() => {});
     } catch (e) { ev.target.disabled = false; return toast('送出失敗：' + (e.message || e)); }
     store.log('列印', `${title}${pages ? ` ${pages} 張` : ''}（電腦版，主機直接列印到 ${printer}）`);
     done = true; m.close(); if (opts.win && !opts.win.closed) opts.win.close();
