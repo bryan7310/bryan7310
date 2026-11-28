@@ -103,7 +103,7 @@ function draw(el) {
 // 8×8 cm：把 5×4 cm 的版面等比放大
 function sized(css, tip) { if (size() !== '88') return [css, tip]; const k = 1.6; return [css.replace(/(\d*\.?\d+)(mm|pt)/g, (m, n, u) => String(Math.round(+n * k * 100) / 100) + u).replace('size:80mm 64mm', 'size:80mm 80mm').replace('width:80mm;height:64mm', 'width:80mm;height:80mm'), tip.replace('5 × 4 cm 標籤（寬 50 mm、高 40 mm）', '8 × 8 cm 標籤（寬 80 mm、高 80 mm）')]; }
 // 列印：選標籤機（預設 1324D）交給主機的列印小幫手直接印，紙張照標籤大小（@page，例如 50×40 mm）；也可以照舊用瀏覽器 Ctrl+P
-const LBL_FALLBACK = 'Gprinter  GP-1324D (云盒_75 USB1)';
+const LBL_FALLBACK = 'Gprinter  GP-1324D 辦公區';
 function lblPrinters() {
   const m = store.setting('mlabel') || {}; const out = [];
   const add = (name, printer) => { printer = String(printer || '').trim(); if (printer && !out.some(x => x.printer === printer)) out.push({ name: name || printer, printer }); };
