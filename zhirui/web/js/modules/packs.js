@@ -7,6 +7,7 @@ import { toast, modal, confirm, tabs, combo, onSearch } from '../core/ui.js';
 import { customers, cshort, calc, goodsLabel } from '../core/calc.js';
 import { packBom } from '../core/packbom.js';
 import { stockBtn, bindStockBtns } from './stockadj.js';
+import { lineHistory, goodsHistory } from './_bills.js';
 
 const SOON = 3;   // 幾天內到期算「快到了」
 const ui = { tab: 'active', q: '', cust: '' };
@@ -43,7 +44,7 @@ function draw(el) {
       const tag = o.due && !st.done ? (dl < 0 ? `<span class="pill bad">逾期 ${-dl} 天</span>` : dl <= SOON ? `<span class="pill warn">${dl === 0 ? '今天' : dl + ' 天後'}</span>` : '') : '';
       const sq = stockOf(o.gid); const need = parseFloat(String(o.qty).replace(/,/g, '')) || 0; const short = sq !== null && !st.done && need > 0 && sq < need;
       return `<tr data-i="${i}"><td class="nowrap">${o.due ? esc(slash(o.due)) : '<span class="muted">沒填</span>'} ${tag}</td><td class="nowrap"><b>${esc(cn(o)) || '<span class="muted">—</span>'}</b></td>
-        <td>${o.gid ? `<button type="button" class="link" data-bom="${i}" title="點一下看這個螺絲包的配方（零件、每包數量、庫存）" style="text-align:left;font:inherit">${esc(pname(o))}</button>` : esc(pname(o))}${pcode(o) ? `<div class="muted small mono">${esc(pcode(o))}</div>` : o.gid ? '' : '<div class="muted small">（沒有對到商品資料）</div>'}</td>
+        <td>${o.gid ? `<button type="button" class="link" data-bom="${i}" title="點一下看這個螺絲包的配方（零件、每包數量、庫存）" style="text-align:left;font:inherit">${esc(pname(o))}</button>` : esc(pname(o))}${pcode(o) ? `<div class="muted small mono" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">${esc(pcode(o))}<button type="button" class="btn xs" data-ghist="${i}" title="${o.cid ? `${esc(cn(o))}買過這個商品的出貨單（新平台＋舊系統）` : '這個商品所有客戶的出貨紀錄（新平台＋舊系統）'}">${o.cid ? '歷史出貨' : '所有客戶出貨'}</button></div>` : o.gid ? '' : '<div class="muted small">（沒有對到商品資料）</div>'}</td>
         <td class="n nowrap"><b>${esc(need ? fmtQ(need) : o.qty || '')}</b> ${esc(o.unit || '')}</td>
         <td class="n nowrap">${sq === null ? '<span class="muted">—</span>' : stockBtn(o.gid, sq, short ? 'bad' : '', (short ? '庫存不夠這一筆要包的數量' : '目前所有倉庫合計') + '；點一下調整庫存')}</td>
         <td class="nowrap">${(() => { const got = packed(o); const logs = o.logs || []; if (!logs.length) return '<span class="muted">還沒登記</span>'; const last = logs[logs.length - 1]; const left = Math.max(0, +(need - got).toPrecision(10)); return `<b>${fmtQ(got)}</b>${need ? `／${fmtQ(need)}` : ''}${st.done ? '' : `　還剩 <b>${fmtQ(left)}</b>`}<div class="muted small" title="${esc(logs.map(l => `${logTime(l)}　${fmtQ(num(l.qty))}　${l.by || ''}`).join('\n'))}">${logs.length} 筆・最後 ${esc(logTime(last))} ${esc(last.by || '')}</div>`; })()}</td>
@@ -63,6 +64,7 @@ function draw(el) {
   el.querySelectorAll('[data-edit]').forEach(b => b.addEventListener('click', () => editPack(list[+b.dataset.edit])));
   bindStockBtns(el, () => draw(el));
   el.querySelectorAll('[data-bom]').forEach(b => b.addEventListener('click', () => showBom(list[+b.dataset.bom])));
+  el.querySelectorAll('[data-ghist]').forEach(b => b.addEventListener('click', () => { const o = list[+b.dataset.ghist]; if (!o?.gid) return; o.cid && store.get('contacts', o.cid) ? lineHistory(o.gid, o.cid) : goodsHistory(o.gid, 'S'); }));
 }
 const saveErr = e => /不認識|集合|col/i.test(e.message || '') ? '存不進去：伺服器還是舊版，請到「設定備份 › 備份」按「重新啟動伺服器」' : '儲存失敗：' + (e.message || e);
 
