@@ -102,6 +102,46 @@ function draw(el) {
 }
 // 8×8 cm：把 5×4 cm 的版面等比放大
 function sized(css, tip) { if (size() !== '88') return [css, tip]; const k = 1.6; return [css.replace(/(\d*\.?\d+)(mm|pt)/g, (m, n, u) => String(Math.round(+n * k * 100) / 100) + u).replace('size:80mm 64mm', 'size:80mm 80mm').replace('width:80mm;height:64mm', 'width:80mm;height:80mm'), tip.replace('5 × 4 cm 標籤（寬 50 mm、高 40 mm）', '8 × 8 cm 標籤（寬 80 mm、高 80 mm）')]; }
+// 列印：選標籤機（預設 1324D）交給主機的列印小幫手直接印，紙張照標籤大小（@page，例如 50×40 mm）；也可以照舊用瀏覽器 Ctrl+P
+const LBL_FALLBACK = 'Gprinter  GP-1324D (云盒_75 USB1)';
+function lblPrinters() {
+  const m = store.setting('mlabel') || {}; const out = [];
+  const add = (name, printer) => { printer = String(printer || '').trim(); if (printer && !out.some(x => x.printer === printer)) out.push({ name: name || printer, printer }); };
+  add(m.name || '辦公室', m.printer); for (const x of Array.isArray(m.list) ? m.list : []) add(x.name, x.printer);
+  if (!out.some(x => /1324D/.test(x.printer))) add('GP-1324D', LBL_FALLBACK);
+  return out;
+}
+function outPrint(title, css, bodyHtml, opts = {}) {
+  const ps = lblPrinters(); const pg = /@page\s*\{\s*size:\s*([\d.]+)mm\s+([\d.]+)mm/.exec(css); const paper = pg ? `${+pg[1]} × ${+pg[2]} mm` : '';
+  const saved = cfg().hostPrinter; const def = ps.find(x => x.printer === saved) || ps.find(x => /1324D/.test(x.printer)) || ps[0];
+  const pages = (bodyHtml.match(/class="a?lb[ "]/g) || []).length;
+  let done = false;
+  const m = modal({
+    title: '列印標籤', width: 480,
+    body: `<p style="margin:0 0 10px"><b>${esc(title)}</b>${pages ? `　共 ${pages} 張` : ''}</p>
+      <div class="f"><label for="op-p">印表機</label><select id="op-p">${ps.map(x => `<option value="${esc(x.printer)}" ${x === def ? 'selected' : ''}>${esc(x.name)}（${esc(x.printer)}）</option>`).join('')}</select></div>
+      <p style="margin:10px 0 0">紙張：<b>${esc(paper || '照標籤大小')}</b>，邊界 0，縮放 100%</p>
+      <p class="muted small" style="margin:6px 0 0">「主機直接列印」交給伺服器電腦上的列印小幫手印，不用再按 Ctrl+P 選紙張。</p>`,
+    footer: '<button class="btn ghost" id="op-br">用瀏覽器列印</button><span class="sp"></span><button class="btn" data-close>取消</button><button class="btn pri" id="op-go">主機直接列印</button>',
+    onClose: () => { if (!done && opts.win && !opts.win.closed) opts.win.close(); },
+  });
+  m.el.querySelector('#op-br').onclick = () => { done = true; m.close(); printHTML(title, css, bodyHtml, opts); };
+  m.el.querySelector('#op-go').onclick = async ev => {
+    const printer = m.el.querySelector('#op-p').value; if (!printer) return toast('先選印表機');
+    ev.target.disabled = true;
+    const html = `<!doctype html><html lang="zh-Hant"><head><meta charset="utf-8"><title>${esc(title)}</title><style>${css}</style></head><body>${bodyHtml}</body></html>`;
+    const id = uid('pj');
+    try {
+      await store.save('printjobs', id, { status: 'queued', no: title, what: title, printer, html, by: store.user.name, at: new Date().toISOString() });
+      if (cfg().hostPrinter !== printer) store.saveSetting('labels', { ...cfg(), hostPrinter: printer }).catch(() => {});
+    } catch (e) { ev.target.disabled = false; return toast('送出失敗：' + (e.message || e)); }
+    store.log('列印', `${title}${pages ? ` ${pages} 張` : ''}（電腦版，主機直接列印到 ${printer}）`);
+    done = true; m.close(); if (opts.win && !opts.win.closed) opts.win.close();
+    toast(`${title} 已交給主機列印（約 10 秒後出紙）`);
+    const t0 = Date.now(); const chk = () => { const j = store.get('printjobs', id); if (j?.status === 'done') return toast(`${title} 已印出`); if (j?.status === 'failed') return toast(`${title} 列印失敗：${j.msg || ''}`); if (Date.now() - t0 < 90000) setTimeout(chk, 3000); else toast('主機列印還沒完成：請確認伺服器電腦上的列印小幫手有在執行'); };
+    setTimeout(chk, 3000);
+  };
+}
 const FIT = `<script>window.addEventListener('load',()=>{document.querySelectorAll('.lb>div').forEach(r=>{const w=r.clientWidth,s=r.scrollWidth;if(s>w){r.style.overflow='visible';r.style.transform='scaleX('+(w/s).toFixed(3)+')';}});});<\/script>`;
 function printFy(items) {
   const bad = items.find(it => !(+it.wt > 0) || !(+it.pack > 0) || !(+it.qty > 0));
@@ -111,7 +151,7 @@ function printFy(items) {
   const [css, tip] = sized(`@page{size:50mm 40mm;margin:0}*{box-sizing:border-box}body{margin:0;color:#000;font-family:"Microsoft JhengHei","微軟正黑體","PingFang TC","Noto Sans TC",sans-serif;-webkit-print-color-adjust:exact;print-color-adjust:exact}
 .lb{width:50mm;height:40mm;padding:2mm 1.6mm;display:grid;grid-template-columns:27.5mm 1fr;grid-template-rows:repeat(6,1fr);align-items:center;column-gap:.6mm;page-break-after:always;overflow:hidden;font-size:9.5pt;line-height:1}.lb:last-child,.lb:not(:has(~ .lb)){page-break-after:auto}@media screen{.lb{border:1px dashed #999;margin:4mm;display:inline-grid;vertical-align:top}}
 .lb>div{white-space:nowrap;overflow:hidden;transform-origin:left center}.lb .w{grid-column:1/3}.lb b{color:#e00;font-weight:900}.lb i{font-style:normal;color:#000;font-weight:bold;margin-left:.4mm;font-variant-numeric:tabular-nums;-webkit-text-stroke:.15pt #000}.lb i.red{color:#e00;-webkit-text-stroke:.15pt #e00}`, '列印方式：按 Ctrl+P，紙張選 5 × 4 cm 標籤（寬 50 mm、高 40 mm），邊界「無」，縮放 100%；黑白印表機紅字會印成黑色。');
-  printHTML(`豐餘標籤 ${ui.date}`, css, html + FIT, { tip });
+  outPrint(`豐餘標籤 ${ui.date}`, css, html + FIT, { tip });
 }
 /** 如陽標籤 5×4 cm：編號（客料號）／品名／規格／數量／日期，底下紅框 ROHS；有填每包數量就依包拆張 */
 function printRy(items) {
@@ -122,7 +162,7 @@ function printRy(items) {
 .lb{width:50mm;height:40mm;padding:1.6mm 2mm 1.6mm;display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:repeat(5,1fr) 1.25fr;align-items:center;page-break-after:always;overflow:hidden;line-height:1}.lb:last-child,.lb:not(:has(~ .lb)){page-break-after:auto}@media screen{.lb{border:1px dashed #999;margin:4mm;display:inline-grid;vertical-align:top}}
 .lb>div{white-space:nowrap;overflow:hidden;font-size:12pt;transform-origin:left center}.lb b{font-weight:normal;font-family:"PMingLiU","MingLiU","新細明體",serif;margin-right:.6mm}
 .lb .rohs{display:flex;align-items:center;justify-content:center;border:.5mm solid #e00;color:#e00;height:85%;margin:0 1mm;font-size:15pt;letter-spacing:.5pt;transform:none!important}`, '列印方式：按 Ctrl+P，紙張選 5 × 4 cm 標籤（寬 50 mm、高 40 mm），邊界「無」，縮放 100%；黑白印表機紅字會印成黑色。');
-  printHTML(`如陽標籤 ${ui.date}`, css, html + FIT, { tip });
+  outPrint(`如陽標籤 ${ui.date}`, css, html + FIT, { tip });
 }
 /** 崧泉標籤：8×8 cm 標籤紙中間印 7×7 cm（跟崧泉 B2B 一樣大，四邊留 5mm 不會印出紙外）：料號／品名／批號／數量／箱號（右邊小字廠商代號）／箱別（內箱、外箱）／備註（交貨日期），右下 QR 碼 */
 const SQ_QR = '{料號}';   // 崧泉 B2B 標籤的 QR 碼只放料號（2026-11-17 對過 PDF）
@@ -149,7 +189,7 @@ async function printSq(items) {
 .nm{align-items:flex-start;padding-top:1.5mm}.nm i.w{white-space:normal;line-height:1.15;word-break:break-all}
 .mid{display:flex;padding:0}.mid .l{flex:1;display:grid;grid-template-rows:1fr 1fr 1fr;min-width:0;border-right:.35mm solid #000}.mid .l .r+.r{border-top:.35mm solid #000}
 .mid .qr{width:25mm;flex:none;padding:1.2mm;display:flex;align-items:center;justify-content:center}.mid .qr svg{width:100%;height:100%;display:block}`;
-  printHTML(`崧泉標籤 ${ui.date}`, css, html, { tip: '列印方式：按 Ctrl+P，紙張選 8 × 8 cm 標籤（寬 80 mm、高 80 mm），邊界「無」，縮放 100%。內容是 7 × 7 cm，印在標籤正中間。', win });
+  outPrint(`崧泉標籤 ${ui.date}`, css, html, { tip: '列印方式：按 Ctrl+P，紙張選 8 × 8 cm 標籤（寬 80 mm、高 80 mm），邊界「無」，縮放 100%。內容是 7 × 7 cm，印在標籤正中間。', win });
 }
 function printGen(items) {
   const dd = String(ui.date || today()).split('-'); const d = `${dd[0]}/${+dd[1]}/${+dd[2]}`; let html = '';
@@ -158,7 +198,7 @@ function printGen(items) {
   const [css, tip] = sized(`@page{size:50mm 40mm;margin:0}*{box-sizing:border-box}body{margin:0;color:#000;font-family:"PMingLiU","MingLiU","新細明體","細明體","Noto Serif TC","Songti TC",serif}
 .lb{width:50mm;height:40mm;padding:3mm 1.8mm 3mm;display:grid;grid-template-rows:repeat(4,1fr);align-items:center;page-break-after:always;overflow:hidden;line-height:1}.lb:last-child,.lb:not(:has(~ .lb)){page-break-after:auto}@media screen{.lb{border:1px dashed #999;margin:4mm;display:inline-grid;vertical-align:top}}
 .lb>div{white-space:nowrap;overflow:hidden;font-size:17pt;transform-origin:left center}.lb b{font-weight:normal}.lb .u{margin-left:5mm}`, '列印方式：按 Ctrl+P，紙張選 5 × 4 cm 標籤（寬 50 mm、高 40 mm），邊界「無」，縮放 100%。');
-  printHTML(`一般標籤 ${d}`, css, html + FIT, { tip });
+  outPrint(`一般標籤 ${d}`, css, html + FIT, { tip });
 }
 // ---------- 標籤機軟體：嵌入霹靂系統的標籤機（樣板設計、匯入 NiceLabel .lbl、條碼／QR、流水號） ----------
 // 程式本體是 web/nl/label.html（霹靂專案 dist/標籤機.html 原封不動複製），用 iframe 嵌進來；
@@ -294,5 +334,5 @@ function printAddr(F, n) {
   const [css, tip] = sized(`@page{size:50mm 40mm;margin:0}*{box-sizing:border-box}body{margin:0}
 ${ALB_CSS}
 .alb{page-break-after:always}.alb:last-child,.alb:not(:has(~ .alb)){page-break-after:auto}@media screen{.alb{border:1px dashed #999;margin:4mm;display:inline-grid;vertical-align:top}}`, '列印方式：按 Ctrl+P，紙張選 5 × 4 cm 標籤（寬 50 mm、高 40 mm），邊界「無」，縮放 100%。');
-  printHTML(`地址標籤 ${F.l4}`, css, html + FIT.replace('.lb>div', '.alb>div'), { tip });
+  outPrint(`地址標籤 ${F.l4}`, css, html + FIT.replace('.lb>div', '.alb>div'), { tip });
 }
