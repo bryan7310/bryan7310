@@ -13,7 +13,7 @@ const W = 400, H = 320;   // 50×40 mm @ 203 dpi
 const KEY = 'zr.m.lbl';
 const NMAX = 10;   // 品名最多幾個字（第 1 行字會自動縮小）
 const PRINTER_DEF = 'Gprinter GP-1324D';
-const MODELS = ['Gprinter GP-1324D', 'Gprinter GP-1326D'];   // 印表機名稱的快速選項（主機 Windows 上的名稱；不一樣可以自己打）
+const MODELS = ['Gprinter GP-1326D', 'Gprinter  GP-1324D (云盒_75 USB1)', 'Gprinter GP-1324D'];   // 印表機名稱的快速選項（主機 Windows 上的名稱；不一樣可以自己打）
 const CJK = '\\u3400-\\u9fff\\uf900-\\ufaff';
 const RE_LEAD = new RegExp(`^[${CJK}]+`), RE_CJK = new RegExp(`[${CJK}]`);
 const FINS = ['三價白鋅', '三價黑鋅', '三價鋅', '鍍錏黑', '錏黑', '鍍鋅', '染黑', '五彩', '黑鎳', '鍍鎳', '鍍鉻', '紅古銅', '青古銅', '古銅', '磷酸', '達克羅', '黑身', '白皮', '原色', '洗油', '耐落', '防鬆'];
