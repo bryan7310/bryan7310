@@ -370,7 +370,9 @@ function editInvoice(inv, isNew) {
 // 這台點陣印表機橫向會印成約 0.855 倍，X 已經除回去了（所以比尺量的大）。
 // 11/24 第二次：印在正式發票（GF14518258）上，日期／買受人高了約 2.5mm、總計高了約 3.3mm → 整體下移、行距 3.864 → 3.905
 // 明細的數量、單價、金額靠右對齊（個位數對齊），右緣＝標題中心再往右 R mm（照 11/29 使用者給的舊發票）
-const R = { qty: 4.3, price: 2.9, amt: 4.3 };
+const R = { qty: 4.0, price: 2.3, amt: 4.0 };
+// 明細品名從公司名稱那一欄（最左邊）開始印，「品名」標題留在原位（照舊發票：品名比標題靠左，長品名才放得下）
+const NAME_X = 0;
 const ROW = 3.905, X = { co: 0, to: 13.0, item: 7.0, qty: 29.65, price: 42.8, amt: 56.7, tot: 47.9 }, FORM_TOP = 21.7, FORM_LEFT = 6.1, FORM_LINES = 11, TOT_DY = 1.2;   // TOT_DY：銷售額／稅／總計再往下（11/24 第三次試印後加）
 // 套印字體：點陣印表機印明體，橫的細筆畫會斷掉，所以預設用筆畫一樣粗的黑體
 export const INV_FONTS = { hei: ['黑體（筆畫一樣粗，點陣印表機清楚）', '11pt/1 "Microsoft JhengHei","微軟正黑體","Noto Sans TC",sans-serif'], heib: ['黑體加粗（更黑）', 'bold 11pt/1 "Microsoft JhengHei","微軟正黑體","Noto Sans TC",sans-serif'], ming: ['明體（原本的，雷射／噴墨用）', '11pt/1 "PMingLiU","新細明體","MingLiU","Noto Serif TC",serif'] };
@@ -383,7 +385,7 @@ export function printInvoices(list, mode, head) {
     const f = (row, x, text, al, dy = 0) => text === '' || text == null ? '' : `<span class="f ${al || ''}" style="top:${((row - 1) * ROW + dy).toFixed(3)}mm;left:${x.toFixed(2)}mm">${esc(text)}</span>`;
     const sheets = list.map(inv => {
       let h = f(1, X.co, co.name || '') + f(2, X.co, co.addr || '') + f(3, X.co, `${co.phone ? '電話:' + co.phone + ' ' : ''}統編:${co.taxId || ''}`) + f(4, X.to, slash(inv.date)) + f(5, X.to, inv.name) + f(6, X.to, inv.buyer ? '買受人統編:' + inv.buyer : '') + f(8, X.item, '品名') + f(8, X.qty, '數量', 'c') + f(8, X.price, '單價', 'c') + f(8, X.amt, '金額', 'c');
-      (inv.items || []).slice(0, FORM_LINES).map(it => !+it.qty && !+it.price && !+it.amount ? { ...it, qty: null, price: null } : it).forEach((it, k) => { const r = 9 + k; h += f(r, X.item, it.name, 'nm') + f(r, X.qty + R.qty, n0(it.qty), 'r q') + f(r, X.price + R.price, +it.price >= 1000 && Number.isInteger(+it.price) ? n0(it.price) : n2(it.price), 'r q pr') + f(r, X.amt + R.amt, it.qty != null && it.price != null ? n0(it.amount) : '', 'r'); });
+      (inv.items || []).slice(0, FORM_LINES).map(it => !+it.qty && !+it.price && !+it.amount ? { ...it, qty: null, price: null } : it).forEach((it, k) => { const r = 9 + k; h += f(r, NAME_X, it.name, 'nm') + f(r, X.qty + R.qty, n0(it.qty), 'r q') + f(r, X.price + R.price, +it.price >= 1000 && Number.isInteger(+it.price) ? n0(it.price) : n2(it.price), 'r q pr') + f(r, X.amt + R.amt, it.qty != null && it.price != null ? n0(it.amount) : '', 'r'); });
       const td = TOT_DY + (+ps.tdy || 0); h += f(24, X.tot, n0(inv.untaxed), 'r', td) + f(25, X.tot, n0(inv.tax), 'r', td) + f(26, X.tot, n0(total(inv)), 'r', td);
       return `<div class="sheet"><div class="frm" style="top:${FORM_TOP + (+ps.dy || 0)}mm;left:${FORM_LEFT + (+ps.dx || 0)}mm">${h}</div></div>`;
     }).join('') + INV_FIT;
