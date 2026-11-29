@@ -129,6 +129,101 @@ def raw_print(printer, data, name='zhirui label'):
         ws.ClosePrinter(h)
 
 
+# 文字直接印（發票套印）：不轉圖片，用印表機自己的解析度畫字（點陣印表機才清楚）。
+#   job['texts'] = { w, h（紙張 mm）, row（一行高 mm）, font, size（pt）, bold, gap（mm）, pages: [[{ x, y, t, a: l|c|r, id, before, after }]] }
+#   before＝要在那一格的左邊前面結束（放不下就橫向壓窄）；after＝要在那一格的右邊後面開始（靠右的字，放不下就壓窄）
+PS_TEXT = r'''param([string]$Printer, [string]$Job, [int]$Copies = 1, [string]$ToFile = '', [string]$Preview = '')
+Add-Type -AssemblyName System.Drawing
+$j = Get-Content -LiteralPath $Job -Raw -Encoding UTF8 | ConvertFrom-Json
+$pages = @($j.pages)
+function Draw-Page($g, $items, [single]$offX, [single]$offY) {
+  $g.PageUnit = [System.Drawing.GraphicsUnit]::Millimeter
+  $g.TextRenderingHint = [System.Drawing.Text.TextRenderingHint]::SingleBitPerPixelGridFit
+  $sf = New-Object System.Drawing.StringFormat([System.Drawing.StringFormat]::GenericTypographic)
+  $sf.FormatFlags = $sf.FormatFlags -bor [System.Drawing.StringFormatFlags]::MeasureTrailingSpaces -bor [System.Drawing.StringFormatFlags]::NoWrap
+  $style = [System.Drawing.FontStyle]::Regular; if ($j.bold) { $style = [System.Drawing.FontStyle]::Bold }
+  $font = New-Object System.Drawing.Font([string]$j.font, [single]$j.size, $style, [System.Drawing.GraphicsUnit]::Point)
+  $lh = $font.GetHeight($g); $gap = [single]$j.gap; $row = [single]$j.row
+  $R = @{}; $list = @()
+  foreach ($it in @($items)) {
+    $t = [string]$it.t; if (-not $t) { continue }
+    $w = $g.MeasureString($t, $font, 2000, $sf).Width
+    $x = [single]$it.x; $left = $x; if ($it.a -eq 'c') { $left = $x - $w / 2 } elseif ($it.a -eq 'r') { $left = $x - $w }
+    $o = @{ it = $it; t = $t; w = $w; left = $left; right = $left + $w; sx = 1.0 }
+    if ($it.id) { $R[[string]$it.id] = $o }
+    $list += $o
+  }
+  foreach ($o in $list) {   # 靠右的字（單價）不能蓋到前一格
+    if ($o.it.after -and $R.ContainsKey([string]$o.it.after)) { $av = $o.right - ($R[[string]$o.it.after].right + $gap); if ($av -gt 0 -and $o.w -gt $av) { $o.sx = $av / $o.w; $o.left = $o.right - $av } }
+  }
+  foreach ($o in $list) {   # 品名不能蓋到後一格
+    if ($o.it.before -and $R.ContainsKey([string]$o.it.before)) { $av = $R[[string]$o.it.before].left - $gap - $o.left; if ($av -gt 0 -and $o.w -gt $av) { $o.sx = $av / $o.w } }
+  }
+  foreach ($o in $list) {
+    $st = $g.Save()
+    $g.TranslateTransform([single]($o.left - $offX), [single]([single]$o.it.y + ($row - $lh) / 2 - $offY))
+    $g.ScaleTransform([single]$o.sx, 1)
+    $g.DrawString($o.t, $font, [System.Drawing.Brushes]::Black, 0, 0, $sf)
+    $g.Restore($st)
+  }
+  $font.Dispose()
+}
+if ($Preview) {   # 測試：畫成圖片看版面，不出紙
+  $dpi = 144; $bw = [int]([double]$j.w / 25.4 * $dpi); $bh = [int]([double]$j.h / 25.4 * $dpi)
+  $bmp = New-Object System.Drawing.Bitmap($bw, $bh); $bmp.SetResolution($dpi, $dpi)
+  $g = [System.Drawing.Graphics]::FromImage($bmp); $g.Clear([System.Drawing.Color]::White)
+  Draw-Page $g $pages[0] 0 0
+  $g.Dispose(); $bmp.Save($Preview, [System.Drawing.Imaging.ImageFormat]::Png); $bmp.Dispose()
+  Write-Output ('PRINTED preview ' + $bw + 'x' + $bh); exit 0
+}
+$pd = New-Object System.Drawing.Printing.PrintDocument
+$pd.PrinterSettings.PrinterName = $Printer
+if (-not $pd.PrinterSettings.IsValid) { Write-Output ('NO_PRINTER ' + $Printer); exit 2 }
+if ($ToFile) { $pd.PrinterSettings.PrintToFile = $true; $pd.PrinterSettings.PrintFileName = $ToFile }
+$pd.PrinterSettings.Copies = [int16][Math]::Max(1, $Copies)
+$w = [int][Math]::Round([double]$j.w / 25.4 * 100); $h = [int][Math]::Round([double]$j.h / 25.4 * 100)
+$paper = $null
+foreach ($p in $pd.PrinterSettings.PaperSizes) { if ([Math]::Abs($p.Width - $w) -le 8 -and [Math]::Abs($p.Height - $h) -le 8) { $paper = $p; break } }
+if (-not $paper) { $paper = New-Object System.Drawing.Printing.PaperSize('zhirui', $w, $h) }
+$pd.DefaultPageSettings.PaperSize = $paper
+$pd.DefaultPageSettings.Landscape = $false
+$pd.DefaultPageSettings.Margins = New-Object System.Drawing.Printing.Margins(0, 0, 0, 0)
+$pd.DocumentName = 'zhirui print'
+$pd.PrintController = New-Object System.Drawing.Printing.StandardPrintController
+$script:i = 0
+$pd.add_PrintPage({
+  param($s, $e)
+  Draw-Page $e.Graphics $pages[$script:i] ([single]($e.PageSettings.HardMarginX * 0.254)) ([single]($e.PageSettings.HardMarginY * 0.254))
+  $script:i++
+  $e.HasMorePages = ($script:i -lt $pages.Count)
+})
+$pd.Print()
+Write-Output ('PRINTED ' + $pages.Count + ' paper=' + $paper.PaperName + ' ' + $paper.Width + 'x' + $paper.Height)
+'''
+
+
+def text_print(printer, texts, copies=1, preview=''):
+    import json
+    work = tempfile.mkdtemp(prefix='zrprint_')
+    jf = os.path.join(work, 'texts.json')
+    with open(jf, 'w', encoding='utf-8-sig') as f:
+        json.dump(texts, f, ensure_ascii=False)
+    ps = os.path.join(work, 'text.ps1')
+    with open(ps, 'w', encoding='utf-8-sig') as f:
+        f.write(PS_TEXT)
+    args = ['powershell', '-NoProfile', '-STA', '-ExecutionPolicy', 'Bypass', '-File', ps, '-Printer', printer, '-Job', jf, '-Copies', str(max(1, int(copies or 1)))]
+    if preview:
+        args += ['-Preview', preview]
+    elif TOFILE:
+        args += ['-ToFile', TOFILE]
+    r = subprocess.run(args, capture_output=True, timeout=180, creationflags=0x08000000)
+    out = (r.stdout or b'').decode('utf-8', 'replace').strip()
+    if r.returncode != 0 or 'PRINTED' not in out:
+        err = (r.stderr or b'').decode('utf-8', 'replace').strip()
+        raise RuntimeError(('找不到印表機：' + printer) if 'NO_PRINTER' in out else ('列印失敗：' + (out or err)[-300:]))
+    return '已印出 %d 頁（%s，文字直接印，紙張 %.0f×%.0f mm）' % (len(texts.get('pages') or []), printer, float(texts.get('w') or 0), float(texts.get('h') or 0))
+
+
 def print_job(job):
     printer = str(job.get('printer') or '').strip()
     if not printer:
@@ -142,6 +237,8 @@ def print_job(job):
         else:
             raw_print(printer, data)
         return '已送出 %s（%s，%d bytes）%s' % (job.get('what') or '標籤', printer, len(data), '（測試：存到檔案）' if TOFILE else '')
+    if isinstance(job.get('texts'), dict) and job['texts'].get('pages'):   # 發票套印：文字直接印，比轉成圖片清楚
+        return text_print(printer, job['texts'], job.get('copies') or 1)
     work = tempfile.mkdtemp(prefix='zrprint_')
     pages = html_to_pngs(job.get('html') or '', work)
     lst = os.path.join(work, 'pages.txt')

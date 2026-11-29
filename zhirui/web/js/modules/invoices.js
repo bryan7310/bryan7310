@@ -382,11 +382,21 @@ export function printInvoices(list, mode, head) {
   const co = store.setting('company'); const ps = store.setting('invoice_print');
   const n0 = v => v == null || v === '' ? '' : Math.round(+v).toLocaleString('en-US'); const n2 = v => v == null || v === '' ? '' : (+v).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 3 });
   if (mode === 'form') {
-    const f = (row, x, text, al, dy = 0) => text === '' || text == null ? '' : `<span class="f ${al || ''}" style="top:${((row - 1) * ROW + dy).toFixed(3)}mm;left:${x.toFixed(2)}mm">${esc(text)}</span>`;
+    // 同一份版面也記成「文字座標」（mm）：主機直接列印時，列印小幫手用印表機自己的解析度畫字，點陣印表機比轉成圖片清楚
+    const pages = []; let cur = [];
+    const f = (row, x, text, al, dy = 0) => {
+      if (text === '' || text == null) return '';
+      const c = String(al || '').split(' ');
+      cur.push({ x: +(FORM_LEFT + (+ps.dx || 0) + x).toFixed(3), y: +(FORM_TOP + (+ps.dy || 0) + (row - 1) * ROW + dy).toFixed(3), t: String(text), a: c.includes('r') ? 'r' : c.includes('c') ? 'c' : 'l',
+        ...(c.includes('nm') ? { before: 'q' + row } : c.includes('pr') ? { id: 'p' + row, after: 'q' + row } : c.includes('q') ? { id: 'q' + row } : {}) });
+      return `<span class="f ${al || ''}" style="top:${((row - 1) * ROW + dy).toFixed(3)}mm;left:${x.toFixed(2)}mm">${esc(text)}</span>`;
+    };
     const sheets = list.map(inv => {
+      cur = []; pages.push(cur);
       let h = f(1, X.co, co.name || '') + f(2, X.co, co.addr || '') + f(3, X.co, `${co.phone ? '電話:' + co.phone + ' ' : ''}統編:${co.taxId || ''}`) + f(4, X.to, slash(inv.date)) + f(5, X.to, inv.name) + f(6, X.to, inv.buyer ? '買受人統編:' + inv.buyer : '') + f(8, X.item, '品名') + f(8, X.qty, '數量', 'c') + f(8, X.price, '單價', 'c') + f(8, X.amt, '金額', 'c');
       (inv.items || []).slice(0, FORM_LINES).map(it => !+it.qty && !+it.price && !+it.amount ? { ...it, qty: null, price: null } : it).forEach((it, k) => { const r = 9 + k; h += f(r, NAME_X, it.name, 'nm') + f(r, X.qty + R.qty, n0(it.qty), 'r q') + f(r, X.price + R.price, +it.price >= 1000 && Number.isInteger(+it.price) ? n0(it.price) : n2(it.price), 'r q pr') + f(r, X.amt + R.amt, it.qty != null && it.price != null ? n0(it.amount) : '', 'r'); });
       const td = TOT_DY + (+ps.tdy || 0); h += f(24, X.tot, n0(inv.untaxed), 'r', td) + f(25, X.tot, n0(inv.tax), 'r', td) + f(26, X.tot, n0(total(inv)), 'r', td);
+      for (const o of cur) if (o.before && !cur.some(z => z.id === o.before)) { const p = 'p' + o.before.slice(1); if (cur.some(z => z.id === p)) o.before = p; else delete o.before; }   // 那一行沒有數量：品名改成不能蓋到單價
       return `<div class="sheet"><div class="frm" style="top:${FORM_TOP + (+ps.dy || 0)}mm;left:${FORM_LEFT + (+ps.dx || 0)}mm">${h}</div></div>`;
     }).join('') + INV_FIT;
     const pArgs = ['發票套印', `@page{size:3in 5.5in;margin:0}body{margin:0}.sheet{position:relative;width:76.2mm;height:139.4mm;page-break-after:always;overflow:hidden}.frm{position:absolute;width:64.2mm;color:#000;font:${INV_FONTS[ps.font]?.[1] || INV_FONTS.hei[1]}}.frm .f{position:absolute;white-space:nowrap;height:${ROW}mm;line-height:${ROW}mm}.frm .f.c{transform:translateX(-50%)}.frm .f.r{transform:translateX(-100%)}`, sheets, { tip: `把三聯式發票放進印表機，紙張選 3×5.5 吋、邊界「無」、縮放 100%。位置偏了可到「設定備份 → 發票套印」調整（目前位移 ${ps.dx || 0}, ${ps.dy || 0} mm）。` }];
@@ -396,6 +406,7 @@ export function printInvoices(list, mode, head) {
       note: '先把三聯式發票放進發票機。位置偏了可到「設定備份 → 發票套印」調整。',
       onSave: p => store.saveSetting('invoice_print', { ...store.setting('invoice_print'), printer: p }),
       log: `發票套印 ${list.map(x => x.no).join('、').slice(0, 120)}`,
+      extra: { texts: { w: 76.2, h: 139.7, row: ROW, font: ps.font === 'ming' ? 'PMingLiU' : 'Microsoft JhengHei', size: 11, bold: ps.font === 'heib', gap: 0.8, pages } },
       browser: () => printHTML(...pArgs) });
   } else {
     const rows = list.map(i => `<tr><td>${esc(slash(i.date))}</td><td>${esc(i.no)}</td><td>${esc(i.name)}</td><td>${esc(i.buyer || '')}</td><td class="n">${n0(i.untaxed)}</td><td class="n">${n0(i.tax)}</td><td class="n">${n0(total(i))}</td></tr>`).join('');
