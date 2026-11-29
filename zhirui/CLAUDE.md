@@ -30,7 +30,7 @@
 | 應付帳款 | `#payables` | `payables.js` |
 | 收款單、付款單、帳戶 | 收款登記 `#money` | `money.js` |
 | 支票（收到的客票／開出的支票） | `#checks-in`、`#checks-out` | `checks_in.js`、`checks_out.js` |
-| 發票 | 發票作業 `#invoices` | `invoices.js` |
+| 發票、發票套印（主機直接印到發票機 WP-103s） | 發票作業 `#invoices` | `invoices.js`；套印的列印視窗 `core/hostprint.js`（印表機記在 settings › invoice_print.printer） |
 | 報表、應收帳款明細、客戶對帳單、銷售利潤、未知成本明細 | 報表明細 `#reports` | `reports.js`；App 經營報表 `m/report.js` |
 | 總覽、首頁數字、留言板／交辦事項 | 總覽 `#home` | `home.js`、`memos.js`；App 首頁 `m/app.js` |
 | 門市銷售、門市年度彙總 | `#retail` | `retail.js` |

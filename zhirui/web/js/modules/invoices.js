@@ -7,6 +7,8 @@ import { openBill, histView } from './_bills.js';
 import { histAR, histTot } from './receivables.js';
 import { api } from '../core/api.js';
 import { printName } from '../core/names.js';
+import { hostPrintDialog } from '../core/hostprint.js';
+const INV_PRINTER = '\\\\DESKTOP-56UH52M\\WP-103s 發票機';   // 發票機（三聯式套印 WP-103s，接在 DESKTOP-56UH52M，主機用網路連線）
 
 const ui = { tab: 'list', ym: thisMonth(), q: '', page: 0, pq: '', pPeriod: '' };
 export default {
@@ -375,7 +377,14 @@ export function printInvoices(list, mode, head) {
       const td = TOT_DY + (+ps.tdy || 0); h += f(24, X.tot, n0(inv.untaxed), 'r', td) + f(25, X.tot, n0(inv.tax), 'r', td) + f(26, X.tot, n0(total(inv)), 'r', td);
       return `<div class="sheet"><div class="frm" style="top:${FORM_TOP + (+ps.dy || 0)}mm;left:${FORM_LEFT + (+ps.dx || 0)}mm">${h}</div></div>`;
     }).join('');
-    printHTML('發票套印', `@page{size:3in 5.5in;margin:0}body{margin:0}.sheet{position:relative;width:76.2mm;height:139.4mm;page-break-after:always;overflow:hidden}.frm{position:absolute;width:64.2mm;color:#000;font:${INV_FONTS[ps.font]?.[1] || INV_FONTS.hei[1]}}.frm .f{position:absolute;white-space:nowrap;height:${ROW}mm;line-height:${ROW}mm}.frm .f.c{transform:translateX(-50%)}.frm .f.r{transform:translateX(-100%)}`, sheets, { tip: `把三聯式發票放進印表機，紙張選 3×5.5 吋、邊界「無」、縮放 100%。位置偏了可到「設定備份 → 發票套印」調整（目前位移 ${ps.dx || 0}, ${ps.dy || 0} mm）。` });
+    const pArgs = ['發票套印', `@page{size:3in 5.5in;margin:0}body{margin:0}.sheet{position:relative;width:76.2mm;height:139.4mm;page-break-after:always;overflow:hidden}.frm{position:absolute;width:64.2mm;color:#000;font:${INV_FONTS[ps.font]?.[1] || INV_FONTS.hei[1]}}.frm .f{position:absolute;white-space:nowrap;height:${ROW}mm;line-height:${ROW}mm}.frm .f.c{transform:translateX(-50%)}.frm .f.r{transform:translateX(-100%)}`, sheets, { tip: `把三聯式發票放進印表機，紙張選 3×5.5 吋、邊界「無」、縮放 100%。位置偏了可到「設定備份 → 發票套印」調整（目前位移 ${ps.dx || 0}, ${ps.dy || 0} mm）。` }];
+    const pt = store.setting('invoice_print').printer || INV_PRINTER;
+    hostPrintDialog({ dialogTitle: '發票套印', title: list.length > 1 ? `發票套印 ${list.length} 張` : `發票 ${list[0]?.no || ''}`, count: list.length, css: pArgs[1], body: pArgs[2], def: pt,
+      printers: [{ name: '發票機', printer: INV_PRINTER }, ...(pt !== INV_PRINTER ? [{ name: '上次用的', printer: pt }] : [])],
+      note: '先把三聯式發票放進發票機。位置偏了可到「設定備份 → 發票套印」調整。',
+      onSave: p => store.saveSetting('invoice_print', { ...store.setting('invoice_print'), printer: p }),
+      log: `發票套印 ${list.map(x => x.no).join('、').slice(0, 120)}`,
+      browser: () => printHTML(...pArgs) });
   } else {
     const rows = list.map(i => `<tr><td>${esc(slash(i.date))}</td><td>${esc(i.no)}</td><td>${esc(i.name)}</td><td>${esc(i.buyer || '')}</td><td class="n">${n0(i.untaxed)}</td><td class="n">${n0(i.tax)}</td><td class="n">${n0(total(i))}</td></tr>`).join('');
     const su = list.reduce((a, i) => a + (+i.untaxed || 0), 0), st = list.reduce((a, i) => a + (+i.tax || 0), 0);
