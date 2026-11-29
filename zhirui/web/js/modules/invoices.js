@@ -289,7 +289,7 @@ function editInvoice(inv, isNew) {
   const draw2 = () => {
     const rows = (d.items || []).map((it, i) => `<tr><td class="c-g"><input data-f="name" data-i="${i}" value="${esc(it.name)}"></td><td class="c-q"><input data-f="qty" data-i="${i}" class="num" value="${esc(it.qty ?? '')}"></td><td class="c-p"><input data-f="price" data-i="${i}" class="num" value="${esc(it.price ?? '')}"></td><td class="c-s"><input data-f="amount" data-i="${i}" class="num" value="${esc(it.amount ?? '')}"></td><td class="c-del"><button class="icon-btn" data-del="${i}"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button></td></tr>`).join('');
     return `<div class="grid">
-      <div class="f"><label for="iv-no">發票號碼</label><input id="iv-no" class="mono" value="${esc(d.no)}" placeholder="例如 GF14518253" ${!isNew ? 'readonly' : ''}></div>
+      <div class="f"><label for="iv-no">發票號碼</label><input id="iv-no" class="mono" value="${esc(d.no)}" placeholder="例如 GF14518253"></div>
       <div class="f"><label for="iv-date">日期</label><input type="date" id="iv-date" value="${esc(d.date)}"></div>
       <div class="f" style="grid-column:span 2"><label for="iv-name">買受人</label><div class="combo"><input id="iv-name" value="${esc(d.name)}" placeholder="搜尋客戶或直接輸入"></div></div>
       <div class="f"><label for="iv-buyer">統一編號</label><input id="iv-buyer" class="mono" value="${esc(d.buyer || '')}" maxlength="8"></div>
@@ -341,16 +341,21 @@ function editInvoice(inv, isNew) {
         const no = $('#iv-no', el).value.trim().toUpperCase(); const buyer = $('#iv-buyer', el).value.trim();
         if (!/^[A-Z]{2}\d{8}$/.test(no)) return $('#iv-err', el).textContent = '發票號碼格式：2 個英文字母＋8 碼數字';
         if (isNew && store.get('invoices', no)) return $('#iv-err', el).textContent = '這個發票號碼已經開過';
+        const renum = !isNew && no !== d.no;   // 改發票號碼：資料用號碼當 id，要存成新號碼、刪掉舊號碼，對應的銷貨單一起改
+        if (renum && store.get('invoices', no)) return $('#iv-err', el).textContent = `發票 ${no} 已經有了，不能改成這個號碼`;
+        if (renum && !await confirm(`發票號碼 ${d.no} 改成 ${no}？
+對應的銷貨單會一起改成新號碼。`, { ok: '改號碼' })) return;
         if (buyer && !ubnOk(buyer)) { if (!await confirm(`統一編號 ${buyer} 檢查碼不符，仍要儲存？`)) return; }
         const out = { no, date: $('#iv-date', el).value, buyer, name: $('#iv-name', el).value.trim(), cid: d.cid || null, items: d.items.filter(it => it.name).map(it => ({ name: it.name, qty: it.qty === '' ? null : +it.qty, price: it.price === '' ? null : +it.price, amount: +it.amount || 0 })), untaxed: parseNum($('#iv-untaxed', el).value) || 0, tax: parseNum($('#iv-tax', el).value) || 0, taxMode: d.taxMode || 'ex', billId: d.billId || null, billIds: d.billIds?.length > 1 ? d.billIds : null, hand: !!d.hand, void: d.void || false, createdAt: d.createdAt || Date.now(), ...($('#iv-note', el) ? { note: $('#iv-note', el).value.trim() } : d.note ? { note: d.note } : {}), ...(d.photo ? { photo: d.photo } : {}), ...(d.files?.length ? { files: d.files } : {}), ...(d.upId ? { upId: d.upId } : {}) };
-        const ops = [{ col: 'invoices', id: no, data: out }];
+        const ops = [{ col: 'invoices', id: no, data: out }, ...(renum ? [{ col: 'invoices', id: d.no, delete: true }] : [])];
+        if (renum) for (const u of store.list('uploads').filter(x => x.invNo === d.no)) ops.push({ col: 'uploads', id: u.id, data: { ...u, invNo: no } });
         for (const id of invBillIds(d)) { const b = store.get('bills', id); if (b && b.invNo !== no) ops.push({ col: 'bills', id: b.id, data: { ...b, invNo: no } }); }
         if (d.cid) {   // 客戶沒有統編的補上；記住這個客戶的品名寫法
           const c = store.get('contacts', d.cid); const st = isNew && d.billId && d.style && d.style !== c?.invStyle ? d.style : null;
           if (c && ((buyer && !c.taxId) || st)) ops.push({ col: 'contacts', id: c.id, data: { ...c, ...(buyer && !c.taxId ? { taxId: buyer } : {}), ...(st ? { invStyle: st } : {}) } });
         }
         try { await markHist(invBillIds(d).filter(id => !store.get('bills', id)), { invNo: no }); } catch (e) { toast('舊系統銷貨單標記失敗：' + e.message); return; }
-        await store.batch(ops); store.log(isNew ? '開立' : '修改', `發票 ${no} ${out.name} ${money(total(out))}`); close(); toast(`發票 ${no} 已儲存`);
+        await store.batch(ops); store.log(isNew ? '開立' : '修改', `發票 ${renum ? `${d.no} → ` : ''}${no} ${out.name} ${money(total(out))}`); close(); toast(`發票 ${no} 已儲存`);
       };
       $('#iv-void', el)?.addEventListener('click', async () => { if (await confirm(d.void ? '取消作廢？' : `作廢發票 ${d.no}？`, { danger: !d.void })) { await store.save('invoices', d.no, { ...store.get('invoices', d.no), void: !d.void }); close(); } });
       $('#iv-rm', el)?.addEventListener('click', async () => { if (await removeInvoice(d.no)) close(); });
@@ -366,6 +371,8 @@ function editInvoice(inv, isNew) {
 const ROW = 3.905, X = { co: 0, to: 13.0, item: 7.0, qty: 29.65, price: 42.8, amt: 56.7, tot: 47.9 }, FORM_TOP = 21.7, FORM_LEFT = 6.1, FORM_LINES = 11, TOT_DY = 1.2;   // TOT_DY：銷售額／稅／總計再往下（11/24 第三次試印後加）
 // 套印字體：點陣印表機印明體，橫的細筆畫會斷掉，所以預設用筆畫一樣粗的黑體
 export const INV_FONTS = { hei: ['黑體（筆畫一樣粗，點陣印表機清楚）', '11pt/1 "Microsoft JhengHei","微軟正黑體","Noto Sans TC",sans-serif'], heib: ['黑體加粗（更黑）', 'bold 11pt/1 "Microsoft JhengHei","微軟正黑體","Noto Sans TC",sans-serif'], ming: ['明體（原本的，雷射／噴墨用）', '11pt/1 "PMingLiU","新細明體","MingLiU","Noto Serif TC",serif'] };
+// 品名太長會蓋到數量：印之前量一下，品名右邊到同一行數量（沒有數量就看單價）的左邊留 0.8 mm，放不下就橫向壓扁
+const INV_FIT = `<script>addEventListener('load',()=>{document.querySelectorAll('.frm').forEach(fr=>{const qs=[...fr.querySelectorAll('.f.q')];fr.querySelectorAll('.f.nm').forEach(n=>{const q=qs.filter(x=>x.style.top===n.style.top).map(x=>x.getBoundingClientRect().left);if(!q.length)return;const r=n.getBoundingClientRect(),av=Math.min(...q)-3-r.left;if(av>0&&r.width>av){n.style.transformOrigin='left center';n.style.transform='scaleX('+(av/r.width).toFixed(3)+')';}});});});<\/script>`;
 export function printInvoices(list, mode, head) {
   const co = store.setting('company'); const ps = store.setting('invoice_print');
   const n0 = v => v == null || v === '' ? '' : Math.round(+v).toLocaleString('en-US'); const n2 = v => v == null || v === '' ? '' : (+v).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 3 });
@@ -373,10 +380,10 @@ export function printInvoices(list, mode, head) {
     const f = (row, x, text, al, dy = 0) => text === '' || text == null ? '' : `<span class="f ${al || ''}" style="top:${((row - 1) * ROW + dy).toFixed(3)}mm;left:${x.toFixed(2)}mm">${esc(text)}</span>`;
     const sheets = list.map(inv => {
       let h = f(1, X.co, co.name || '') + f(2, X.co, co.addr || '') + f(3, X.co, `${co.phone ? '電話:' + co.phone + ' ' : ''}統編:${co.taxId || ''}`) + f(4, X.to, slash(inv.date)) + f(5, X.to, inv.name) + f(6, X.to, inv.buyer ? '買受人統編:' + inv.buyer : '') + f(8, X.item, '品名') + f(8, X.qty, '數量', 'c') + f(8, X.price, '單價', 'c') + f(8, X.amt, '金額', 'c');
-      (inv.items || []).slice(0, FORM_LINES).forEach((it, k) => { const r = 9 + k; h += f(r, X.item, it.name) + f(r, X.qty, n0(it.qty), 'c') + f(r, X.price, n2(it.price), 'c') + f(r, X.amt, it.qty != null && it.price != null ? n0(it.amount) : '', 'c'); });
+      (inv.items || []).slice(0, FORM_LINES).forEach((it, k) => { const r = 9 + k; h += f(r, X.item, it.name, 'nm') + f(r, X.qty, n0(it.qty), 'c q') + f(r, X.price, n2(it.price), 'c q') + f(r, X.amt, it.qty != null && it.price != null ? n0(it.amount) : '', 'c'); });
       const td = TOT_DY + (+ps.tdy || 0); h += f(24, X.tot, n0(inv.untaxed), 'r', td) + f(25, X.tot, n0(inv.tax), 'r', td) + f(26, X.tot, n0(total(inv)), 'r', td);
       return `<div class="sheet"><div class="frm" style="top:${FORM_TOP + (+ps.dy || 0)}mm;left:${FORM_LEFT + (+ps.dx || 0)}mm">${h}</div></div>`;
-    }).join('');
+    }).join('') + INV_FIT;
     const pArgs = ['發票套印', `@page{size:3in 5.5in;margin:0}body{margin:0}.sheet{position:relative;width:76.2mm;height:139.4mm;page-break-after:always;overflow:hidden}.frm{position:absolute;width:64.2mm;color:#000;font:${INV_FONTS[ps.font]?.[1] || INV_FONTS.hei[1]}}.frm .f{position:absolute;white-space:nowrap;height:${ROW}mm;line-height:${ROW}mm}.frm .f.c{transform:translateX(-50%)}.frm .f.r{transform:translateX(-100%)}`, sheets, { tip: `把三聯式發票放進印表機，紙張選 3×5.5 吋、邊界「無」、縮放 100%。位置偏了可到「設定備份 → 發票套印」調整（目前位移 ${ps.dx || 0}, ${ps.dy || 0} mm）。` }];
     const pt = store.setting('invoice_print').printer || INV_PRINTER;
     hostPrintDialog({ dialogTitle: '發票套印', title: list.length > 1 ? `發票套印 ${list.length} 張` : `發票 ${list[0]?.no || ''}`, count: list.length, css: pArgs[1], body: pArgs[2], def: pt,
