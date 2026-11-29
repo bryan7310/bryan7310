@@ -80,10 +80,11 @@ async function print(view) {
     const labels = [];
     for (const x of s.items) { const cv = document.createElement('canvas'); await drawLabel(cv, itOf(x)); labels.push({ cv, copies: Math.max(1, Math.round(+x.n) || 1) }); }
     const n = labels.reduce((a, l) => a + l.copies, 0);
-    lastJob = await queueLabels(labels, `標籤 ${n} 張`);
+    // 網路不穩時送出可能卡住：20 秒沒回應就放掉，讓按鈕可以再按（不然 busy 一直是 true，之後按列印都沒反應）
+    lastJob = await Promise.race([queueLabels(labels, `標籤 ${n} 張`), new Promise((_, rej) => setTimeout(() => rej(new Error('連不上主機（20 秒沒回應），請確認平板有連上網路，再按一次列印')), 20000))]);
     rememberLabels([...s.items].reverse().map(x => ({ ...x, wt: wtOf(x) }))); s.items = []; keep(); toast(`已送出 ${n} 張，到「${curPrinter().name}」拿標籤`); staffPage(view); window.scrollTo(0, 0);
-  } catch (e) { err.textContent = e.message || String(e); toast(e.message || String(e)); btn.disabled = false; }
-  busy = false;
+  } catch (e) { err.textContent = e.message || String(e); toast(e.message || String(e)); if (btn.isConnected) btn.disabled = false; }
+  finally { busy = false; }
 }
 async function status(view) {
   const ph = view.querySelector('#sph'); if (!ph) return;
