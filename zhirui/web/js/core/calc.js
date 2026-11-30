@@ -236,7 +236,7 @@ export const suppliers = all => store.list('contacts').filter(c => c.kind === 'S
 export const defWh = () => { const id = store.setting('prefs').defaultWh; const ws = store.list('warehouses'); return ws.find(w => w.id === id) || ws[0] || null; };
 
 // ---------- 每件成本：商品的手動成本（2026-11-30 使用者定：手動優先於進貨單）→ 最接近日期的進貨單 → 採購單 → 配方／加工成本 → 查價牌價 ----------
-//   例外：手動成本跟自動算的差 3 倍以上（多半是手動填的是每 KG、商品單位卻是 PCS），照自動算的，來源欄會註明
+//   手動成本一律優先（使用者定，差很多也照手動）；差 3 倍以上時來源欄提醒一下，方便發現填錯單位
 /** 配方成本（每 1 個成品基本單位）：自備零件成本 × 數量加總 ＋ 工錢；客供件不算 */
 let bomDepth = 0;
 export function bomCost(g, date, purIdx, gm, poIdx) {
@@ -258,8 +258,7 @@ function costG(g, gid, cls, f, date, purIdx, poIdx, sane, gm) {
   const a = costAuto(g, gid, cls, f, date, purIdx, poIdx, sane, gm);
   if (!m || !a) return m || a;
   const p4 = v => +(+v).toPrecision(4);
-  if (Math.max(m.c, a.c) / Math.min(m.c, a.c) >= 3) return { ...a, src: `${a.src}（手動成本 ${p4(m.c)} 差太多，沒有採用）` };
-  return Math.abs(m.c - a.c) < 1e-9 ? m : { ...m, src: `${m.src}；自動算的是 ${p4(a.c)}：${a.src}` };
+  return Math.abs(m.c - a.c) < 1e-9 ? m : { ...m, src: `${m.src}；${Math.max(m.c, a.c) / Math.min(m.c, a.c) >= 3 ? '跟自動算的差很多，請確認單位！' : ''}自動算的是 ${p4(a.c)}：${a.src}` };
 }
 function costAuto(g, gid, cls, f, date, purIdx, poIdx, sane, gm) {
   const d = dayN(date);
