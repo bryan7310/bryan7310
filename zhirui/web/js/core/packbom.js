@@ -21,12 +21,14 @@ export function packBom(o) {
 /** 這筆排程的包裝資料：單重（g）、一包幾支、尾數。排程自己填過的優先，沒有就用商品資料的；尾數沒填過＝數量除以一包的餘數（電腦版導入豐餘標籤、App／平板包裝排程共用） */
 export function packInfo(o) {
   const gg = (o.gid && store.get('goods', o.gid)) || {}; const need = parseFloat(String(o.qty ?? '').replace(/,/g, '')) || 0;
+  const got = (o.logs || []).reduce((a, l) => a + (parseFloat(String(l.qty ?? '').replace(/,/g, '')) || 0), 0); const left = Math.max(0, +(need - got).toPrecision(10));   // 預設用「還沒包的」來算
   const own = k => o[k] != null && o[k] !== '';
   const wt = own('wt') ? +o.wt : +gg.wt > 0 ? +gg.wt : ''; const pack = own('pack') ? +o.pack : +gg.pack > 0 ? +gg.pack : '';
-  const tail = own('tail') ? +o.tail : pack > 0 ? +(need % pack).toPrecision(10) : '';
-  const full = pack > 0 ? Math.floor(need / pack) : 0;
-  const total = pack > 0 ? +(full * pack + (+tail || 0)).toPrecision(10) : need;
-  return { wt, pack, tail, full, total, need };
+  // 幾包：沒填＝還沒包的全部（整包數）；現場可以改成這次要包的包數（例如今天只出 20 包），尾數沒另外填就當 0
+  const bags = pack > 0 ? (own('bags') ? +o.bags : Math.floor(left / pack)) : 0;
+  const tail = own('tail') ? +o.tail : pack > 0 ? (own('bags') ? 0 : +(left % pack).toPrecision(10)) : '';
+  const total = pack > 0 ? +(bags * pack + (+tail || 0)).toPrecision(10) : left;
+  return { wt, pack, bags, tail, full: bags, total, need, left, got };
 }
 
 /** 品名中的數字：「盤頭內六角單階螺絲4*10 耐落」→ 4*10（跟標籤列印 labels.js 的 lblNum 一樣，放這裡給 App 用） */
@@ -41,7 +43,7 @@ export const packPo = o => (/採購單\s*([0-9A-Za-z\-]+)/.exec(String(o?.note |
 export function fyLabelData(mem, gtail) {
   const list = (Array.isArray(mem) ? mem : [mem]).slice().sort((a, b) => (a.due || '9').localeCompare(b.due || '9'));
   const first = list[0]; const g = store.get('goods', first.gid); if (!g) return null;
-  const V = list.length > 1 ? { ...first, qty: String(list.reduce((a, o) => a + (parseFloat(String(o.qty ?? '').replace(/,/g, '')) || 0), 0)), tail: gtail ?? first.gtail } : first;
+  const V = list.length > 1 ? { ...first, qty: String(list.reduce((a, o) => a + (parseFloat(String(o.qty ?? '').replace(/,/g, '')) || 0), 0)), tail: gtail ?? first.gtail, bags: first.gbags, logs: list.flatMap(o => o.logs || []) } : first;
   const P = packInfo(V);
   return { type: 'fy', gid: first.gid, billNo: '', packId: first.id, packIds: list.map(o => o.id), name: g.name, pn: String(g.spec || ''), spec: nameNum(g.name), po: packPo(list.find(o => packPo(o)) || first), qty: String(Math.round(P.total || 0)), wt: P.wt || '', pack: P.pack || '', at: Date.now() };
 }

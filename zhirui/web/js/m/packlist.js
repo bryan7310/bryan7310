@@ -63,8 +63,7 @@ function listHtml(list) {
       <div class="pkmain">${o.gid ? `<button type="button" class="pkname" data-a="bom">${esc(pname(o))}<i>${(g(o)?.bom || []).length ? `配方 ${g(o).bom.length} 種 ›` : '看配方 ›'}</i></button>` : `<b>${esc(pname(o))}</b>`}<small>${esc(g(o)?.code || '')}${cn(o) ? `${g(o)?.code ? '・' : ''}客戶 ${esc(cn(o))}` : ''}</small>
         <div class="pkqty"><b>${esc(need ? fmtQ(need) : o.qty || '')}</b> ${u}${sq === null ? '' : `<button type="button" class="pkstk ${!st.done && left > 0 && sq < left ? 'bad' : ''}" data-a="stk" aria-label="調整庫存">庫存 ${fmtQ(sq)}${!st.done && left > 0 && sq < left ? '（不夠）' : ''} ›</button>`}</div>
         ${o.note ? `<div class="pknote">${esc(o.note)}</div>` : ''}
-        ${o.gid ? (() => { const P = packInfo(o); const pu = !u || /^pcs$/i.test(u) ? '支' : u; return `<div class="pkpack"><label>單重 g／${pu}<input data-pf="wt" inputmode="decimal" enterkeyhint="done" value="${esc(P.wt)}" placeholder="沒有單重" aria-label="單重"></label><label>一包幾${pu}<input data-pf="pack" inputmode="decimal" enterkeyhint="done" value="${esc(P.pack)}" placeholder="例如 3000" aria-label="一包幾支"></label><label>尾數<input data-pf="tail" inputmode="decimal" enterkeyhint="done" value="${esc(P.pack > 0 ? P.tail : '')}" placeholder="${P.pack > 0 ? '0' : '先填一包幾支'}" ${P.pack > 0 ? '' : 'disabled'} aria-label="尾數"></label>
-          <div class="pkpk-s">${P.pack > 0 ? `共 <b>${fmtQ(P.full)}</b> 包 × ${fmtQ(P.pack)}${+P.tail ? ` ＋ 尾數 <b>${fmtQ(+P.tail)}</b>` : ''}${P.wt ? `・每包約 ${fmtQ(+(P.pack * P.wt / 1000).toPrecision(4))} kg` : ''}${P.total !== P.need ? `<em>合計 ${fmtQ(P.total)}，跟排程 ${fmtQ(P.need)} 不一樣</em>` : ''}` : '單重、一包幾支是預設值，不一樣就點進去改；尾數會自動算，也可以改。'}</div></div>`; })() : ''}</div>
+        ${o.gid && !st.done ? packBox(packInfo(o), u, 1) : ''}</div>
       <div class="pkprog"><div class="pkbarr"><i style="width:${pct}%"></i></div>
         <div class="pkpt"><span>已包 <b>${fmtQ(got)}</b>${need ? `／${fmtQ(need)}` : ''} ${u}${todayQ ? `（今天 ${fmtQ(todayQ)}）` : ''}</span>${st.done ? '' : `<span>還剩 <b>${fmtQ(left)}</b></span>`}${logs.length ? `<button type="button" class="link" data-a="logs">${ui.open.has(o.id) ? '收起紀錄' : `紀錄 ${logs.length} 筆`}</button>` : ''}</div>
         ${ui.open.has(o.id) && logs.length ? `<div class="pklogs">${logs.map((l, i) => `<div><span>${logTime(l)}</span><b>${fmtQ(num(l.qty))} ${u}</b><span class="muted">${esc(l.by || '')}</span><button type="button" class="link" data-a="dellog" data-li="${i}" aria-label="刪除這筆紀錄">×</button></div>`).join('')}</div>` : ''}</div>
@@ -82,14 +81,21 @@ function listHtml(list) {
   }).join('') || `<div class="card ph"><b>${ui.q.trim() ? '找不到符合的排程' : ui.tab === 'active' ? '目前沒有要包裝的排程' : '還沒有完成的排程'}</b><span class="muted">排程在電腦版「包裝螺絲」新增。</span></div>`;
 }
 
+/** 包裝資料那一塊：單重、一包幾支、幾包、尾數（都是預設值，點進去可以改），下面一顆「登記這次」。n：合併幾筆 */
+function packBox(P, u, n) {
+  const pu = !u || /^pcs$/i.test(u) ? '支' : u; const has = P.pack > 0; const rest = +(P.left - P.total).toPrecision(10);
+  return `<div class="pkpack"><label>單重 g／${pu}<input data-pf="wt" inputmode="decimal" enterkeyhint="done" value="${esc(P.wt)}" placeholder="沒有單重" aria-label="單重"></label><label>一包幾${pu}<input data-pf="pack" inputmode="decimal" enterkeyhint="done" value="${esc(P.pack)}" placeholder="例如 3000" aria-label="一包幾支"></label><label>幾包<input data-pf="bags" inputmode="numeric" enterkeyhint="done" value="${esc(has ? P.bags : '')}" placeholder="${has ? '0' : '先填一包幾支'}" ${has ? '' : 'disabled'} aria-label="這次包幾包"></label><label>尾數<input data-pf="tail" inputmode="decimal" enterkeyhint="done" value="${esc(has ? P.tail : '')}" placeholder="${has ? '0' : '—'}" ${has ? '' : 'disabled'} aria-label="尾數"></label>
+    <div class="pkpk-s">${has ? `${n > 1 ? `${n} 筆一起包，` : ''}這次 <b>${fmtQ(P.bags)}</b> 包 × ${fmtQ(P.pack)}${+P.tail ? ` ＋ 尾數 <b>${fmtQ(+P.tail)}</b>` : ''} ＝ <b>${fmtQ(P.total)}</b>${P.wt ? `・每包約 ${fmtQ(+(P.pack * P.wt / 1000).toPrecision(4))} kg` : ''}${rest > 0 ? `<span>還沒包的 ${fmtQ(P.left)}，這次包完還剩 <b>${fmtQ(rest)}</b></span>` : rest < 0 ? `<em>比還沒包的 ${fmtQ(P.left)} 多 ${fmtQ(-rest)}</em>` : ''}` : '單重、一包幾支是預設值，不一樣就點進去改；幾包、尾數會自動算，今天只包一部分就改成這次的包數。'}</div>
+    ${has && P.total > 0 ? `<button type="button" class="pkb go pkreg" data-a="reg">登記這次包好 ${fmtQ(P.total)}</button>` : ''}</div>`;
+}
 /** 同商品合併的那幾筆（給按鈕用）：key＝商品｜客戶 */
 const byDue = (a, b) => (a.due || '9').localeCompare(b.due || '9') || (a.date || '').localeCompare(b.date || '');
 const groupOf = k => store.list('packs').filter(o => !isDone(o) && o.gid && o.gid + '|' + (o.cid || o.cust || '') === k).sort(byDue);
 /** 這筆（或這幾筆）送到豐餘標籤了沒：labels 集合裡還有 packId／packIds 對得上的 */
 const fySent = ids => store.list('labels').filter(x => x.type === 'fy' && (ids.includes(x.packId) || (x.packIds || []).some(i => ids.includes(i))));
-const isFy = o => /豐餘/.test(cn(o) + (o.cust || ''));
+const isFy = o => /豐餘/.test(cn(o) + (o.cust || '')) || (!o.cid && !o.cust && /^AH\d/i.test(String(g(o)?.spec || '')));   // 客戶是豐餘；或沒填客戶但客料號是豐餘的 AH 開頭
 const fyBtn = ids => { const n = fySent(ids).length; return `<button type="button" class="pkb ${n ? 'on' : ''}" data-a="fy">${n ? '✓ 已送到豐餘標籤（再送一次）' : '送到豐餘標籤'}</button>`; };
-const groupVirt = mem => ({ ...mem[0], qty: String(mem.reduce((a, o) => a + num(o.qty), 0)), tail: mem[0].gtail, logs: mem.flatMap(o => o.logs || []) });   // 合計當成一筆來算（單重、一包幾支用第一筆的，尾數用合併後的）
+const groupVirt = mem => ({ ...mem[0], qty: String(mem.reduce((a, o) => a + num(o.qty), 0)), tail: mem[0].gtail, bags: mem[0].gbags, logs: mem.flatMap(o => o.logs || []) });   // 合計當成一筆來算（單重、一包幾支用第一筆的，尾數用合併後的）
 function groupCard(k, mem0, C) {
   const mem = mem0.slice().sort(byDue); const first = mem[0]; const po1 = packPo(mem.find(o => packPo(o)) || first); const V = groupVirt(mem); const u = esc(first.unit || '');
   const need = num(V.qty), got = mem.reduce((a, o) => a + packedQty(o), 0), left = Math.max(0, +(need - got).toPrecision(10));
@@ -103,8 +109,7 @@ function groupCard(k, mem0, C) {
   return `<div class="${cls}" data-id="${esc(first.id)}" data-gk="${esc(k)}">${head}${chk}
     <div class="pkmain"><button type="button" class="pkname" data-a="bom">${esc(pname(first))}<i>${(gg?.bom || []).length ? `配方 ${gg.bom.length} 種 ›` : '看配方 ›'}</i></button><small>${esc(gg?.code || '')}${cn(first) ? `・客戶 ${esc(cn(first))}` : ''}</small>
       <div class="pkqty">合計 <b>${fmtQ(need)}</b> ${u}<button type="button" class="pkstk ${left > 0 && sq < left ? 'bad' : ''}" data-a="stk" aria-label="調整庫存">庫存 ${fmtQ(sq)}${left > 0 && sq < left ? '（不夠）' : ''} ›</button></div>
-      <div class="pkpack"><label>單重 g／${pu}<input data-pf="wt" inputmode="decimal" enterkeyhint="done" value="${esc(P.wt)}" placeholder="沒有單重" aria-label="單重"></label><label>一包幾${pu}<input data-pf="pack" inputmode="decimal" enterkeyhint="done" value="${esc(P.pack)}" placeholder="例如 3000" aria-label="一包幾支"></label><label>尾數<input data-pf="tail" inputmode="decimal" enterkeyhint="done" value="${esc(P.pack > 0 ? P.tail : '')}" placeholder="${P.pack > 0 ? '0' : '先填一包幾支'}" ${P.pack > 0 ? '' : 'disabled'} aria-label="尾數"></label>
-        <div class="pkpk-s">${P.pack > 0 ? `${mem.length} 筆一起包：共 <b>${fmtQ(P.full)}</b> 包 × ${fmtQ(P.pack)}${+P.tail ? ` ＋ 尾數 <b>${fmtQ(+P.tail)}</b>` : ''}${P.wt ? `・每包約 ${fmtQ(+(P.pack * P.wt / 1000).toPrecision(4))} kg` : ''}${P.total !== P.need ? `<em>合計 ${fmtQ(P.total)}，跟排程 ${fmtQ(P.need)} 不一樣</em>` : ''}` : '單重、一包幾支是預設值，不一樣就點進去改；尾數會自動算，也可以改。'}</div></div></div>
+      ${packBox(P, u, mem.length)}</div>
     <div class="pkmems">${mem.map(o => { const q = num(o.qty), gq = packedQty(o); const d2 = o.due ? daysLeft(o.due) : null; return `<div class="pkmem"><span class="pkm-d ${d2 !== null && d2 < 0 ? 'late' : ''}">${o.due ? esc(slash(o.due).slice(5)) : '—'}</span><span class="pkm-n">${esc(o.note || '')}</span><b>${fmtQ(q)}</b><small>${gq > 0 ? `已包 ${fmtQ(gq)}` : ''}</small><button type="button" class="pkchk sm" data-a="mdone" data-mid="${esc(o.id)}" aria-label="這一筆完成"><b>☐</b><small>完成</small></button></div>`; }).join('')}</div>
     <div class="pkact"><button type="button" class="pkb" data-a="gdone">這 ${mem.length} 筆全部完成</button><button type="button" class="pkb" data-a="lbl">🏷 印標籤</button>${isFy(first) ? fyBtn(mem.map(o => o.id)) : ''}</div>
     ${isFy(first) ? `<div class="note" style="grid-column:1/-1;text-align:left;margin:0">送到豐餘標籤：${mem.length} 筆合成一筆，數量用合計，採購單號用預交日期最早的${po1 ? `（${esc(po1)}）` : ''}。到電腦版「標籤列印 › 豐餘標籤」列印。</div>` : ''}</div>`;
@@ -157,6 +162,21 @@ export function packPage(view, opt = {}) {
       try { await store.save('labels', uid('L'), d); store.log('標籤', `包裝排程送豐餘標籤：${d.name} ${d.qty}（採購單 ${d.po || '—'}${mem.length > 1 ? `，${mem.length} 筆合併` : ''}）`); toast('已送到豐餘標籤，請辦公室列印'); } catch (e) { toast('送出失敗：' + (e.message || e)); }
       redraw(); return;
     }
+    if (a === 'reg') {   // 照上面的「幾包 × 一包幾支 ＋ 尾數」登記這次包好的數量；合併卡照預交日期早的先扣，扣滿的那張就完成
+      const mem = gk ? groupOf(gk) : [store.get('packs', card.dataset.id)].filter(Boolean); if (!mem.length) return;
+      const P = packInfo(gk ? groupVirt(mem) : mem[0]); const amt = P.total; const u0 = mem[0].unit || ''; const who0 = store.user?.name || '';
+      if (!(amt > 0)) { toast('這次的數量是 0，先填幾包、尾數'); return; }
+      if (amt > P.left && !window.confirm(`這次 ${fmtQ(amt)} ${u0}，比還沒包的 ${fmtQ(P.left)} ${u0} 多，確定嗎？`)) return;
+      if (!window.confirm(`登記這次包好 ${fmtQ(amt)} ${u0}？\n${fmtQ(P.bags)} 包 × ${fmtQ(P.pack)}${+P.tail ? ` ＋ 尾數 ${fmtQ(+P.tail)}` : ''}${mem.length > 1 ? `\n${mem.length} 張採購單照預交日期早的先扣。` : ''}`)) return;
+      b.disabled = true; let rem = amt; const ops = [];
+      mem.forEach((o, i) => {
+        const l = Math.max(0, +(num(o.qty) - packedQty(o)).toPrecision(10)); const take = i === mem.length - 1 ? rem : Math.min(l, rem); rem = +(rem - take).toPrecision(10);
+        const out = take > 0 ? withLog(o, take, who0) : { ...o }; delete out.bags; delete out.tail; delete out.gbags; delete out.gtail;   // 登記完：包數、尾數回到自動（照剩下的算）
+        const { id, ...d } = out; ops.push({ col: 'packs', id: o.id, data: d });
+      });
+      try { await store.batch(ops); toast(`已登記 ${fmtQ(amt)} ${u0}${ops.some(x => x.data.steps?.done && !isDone(store.get('packs', x.id) || {})) ? '' : ''}`); } catch (e) { toast('儲存失敗：' + (e.message || e)); }
+      redraw(); return;
+    }
     if (a === 'mdone') a = 'done';
     const o = store.get('packs', b.dataset.mid || card.dataset.id); if (!o) return;
     if (a === 'bom' && gk) return bomSheet(groupVirt(groupOf(gk)));
@@ -195,20 +215,20 @@ export function packPage(view, opt = {}) {
     const gk = inp.closest('[data-gk]')?.dataset.gk;
     if (gk) {   // 合併卡：單重、一包幾支存到每一筆；尾數是合併後的尾數（gtail）
       if (raw !== '' && !(v >= 0)) { toast('請填數字'); return; }
-      const mem = groupOf(gk); const gg0 = g(mem[0]); const fk = k === 'tail' ? 'gtail' : k;
-      const ops = mem.map(m => { const d = { ...m }; if (v === '' || (k !== 'tail' && !(v > 0))) delete d[fk]; else d[fk] = v; if (k === 'pack') delete d.gtail; const { id, ...r } = d; return { col: 'packs', id: m.id, data: r }; });
+      const mem = groupOf(gk); const gg0 = g(mem[0]); const fk = k === 'tail' ? 'gtail' : k === 'bags' ? 'gbags' : k;
+      const ops = mem.map(m => { const d = { ...m }; if (v === '' || (k !== 'tail' && k !== 'bags' && !(v > 0))) delete d[fk]; else d[fk] = k === 'bags' ? Math.round(v) : v; if (k === 'pack') { delete d.gtail; delete d.gbags; } const { id, ...r } = d; return { col: 'packs', id: m.id, data: r }; });
       if (gg0 && v > 0 && (k === 'wt' || k === 'pack') && !(+gg0[k] > 0)) ops.push({ col: 'goods', id: gg0.id, data: (({ id, ...r }) => r)({ ...gg0, [k]: v }) });
-      try { await store.batch(ops); toast(k === 'wt' ? '單重已更新' : k === 'pack' ? '一包幾支已更新，尾數重新算好了' : '尾數已更新'); } catch (e) { toast('儲存失敗：' + (e.message || e)); }
+      try { await store.batch(ops); toast(k === 'wt' ? '單重已更新' : k === 'pack' ? '一包幾支已更新，包數、尾數重新算好了' : k === 'bags' ? '包數已更新' : '尾數已更新'); } catch (e) { toast('儲存失敗：' + (e.message || e)); }
       redraw(); return;
     }
     if (raw !== '' && !(v >= 0)) { toast('請填數字'); return; }
-    const d = { ...o }; if (v === '' || (k !== 'tail' && !(v > 0))) delete d[k]; else d[k] = v;
-    if (k === 'pack') delete d.tail;   // 改了一包幾支：尾數重新自動算
+    const d = { ...o }; if (v === '' || (k !== 'tail' && k !== 'bags' && !(v > 0))) delete d[k]; else d[k] = k === 'bags' ? Math.round(v) : v;
+    if (k === 'pack') { delete d.tail; delete d.bags; }   // 改了一包幾支：包數、尾數重新自動算
     const gg = g(o);
     try {
       const ops = [{ col: 'packs', id: o.id, data: (({ id, ...r }) => r)(d) }];
       if (gg && v > 0 && (k === 'wt' || k === 'pack') && !(+gg[k] > 0)) ops.push({ col: 'goods', id: gg.id, data: (({ id, ...r }) => r)({ ...gg, [k]: v }) });
-      await store.batch(ops); toast(k === 'wt' ? '單重已更新' : k === 'pack' ? '一包幾支已更新，尾數重新算好了' : '尾數已更新');
+      await store.batch(ops); toast(k === 'wt' ? '單重已更新' : k === 'pack' ? '一包幾支已更新，包數、尾數重新算好了' : k === 'bags' ? '包數已更新' : '尾數已更新');
     } catch (e) { toast('儲存失敗：' + (e.message || e)); }
     redraw();
   });
