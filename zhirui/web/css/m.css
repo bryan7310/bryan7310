@@ -504,3 +504,33 @@ body.pad .card { border: 1px solid var(--line); }
   body.pad .pklist { grid-template-columns: 1fr; }
   body.pad .padtabs a { padding: 0 18px; }
 }
+
+/* 包裝排程在手機（600px 以下）：卡片兩列——第一列 日期｜數量｜完成鈕，第二列 品名跨滿整列（2026-11-30 使用者要的；平板、電腦不變） */
+@media (max-width: 600px) {
+  .pklist, .pkbar, .pkcust { max-width: 100%; min-width: 0; overflow-x: hidden; }
+  .pkbar { gap: 6px; margin-bottom: 8px; } .pkbar > * { flex: 0 1 auto; } .pkbar input { flex: 1 1 100%; min-width: 0; order: 9; }
+  .pkbar .chip, .pkcust .chip { padding: 6px 10px; font-size: 14px; } .pkcust { gap: 6px; margin-bottom: 8px; } .pksum { font-size: 13px; flex-wrap: wrap; }
+  .pkcard { overflow-x: hidden; min-width: 0; gap: 8px 8px; }
+  .pkcard.pkshut, .pkcard.pkopen { grid-template-columns: minmax(0, 1fr) auto; }
+  .pkhead { grid-column: 1 / -1; grid-row: 1; grid-template-columns: auto minmax(0, 1fr) 20px 50px; grid-template-rows: auto auto; gap: 4px 8px; min-height: 0; padding: 8px 0; min-width: 0; }
+  .pkgc .pkhead { grid-template-columns: auto minmax(0, 1fr) 20px 62px; }
+  .pkhd-d { grid-column: 1; grid-row: 1; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; } .pkhd-d b { font-size: 20px; }
+  .pkhd-q { grid-column: 2; grid-row: 1; min-width: 0; } .pkhd-q b { font-size: 20px; } .pkhd-q small { display: inline; margin-left: 4px; }
+  .pkhd-c { grid-column: 3; grid-row: 1; }
+  .pkhd-n { grid-column: 1 / -1; grid-row: 2; font-size: 17px; word-break: normal; overflow-wrap: break-word; width: auto; }
+  .pkhd-n small { font-size: 12.5px; font-weight: 400; overflow-wrap: anywhere; }
+  .pkcard > .pkchk { grid-column: 2; grid-row: 1; align-self: start; margin-top: 6px; position: relative; z-index: 1; width: 44px; min-width: 44px; height: 44px; min-height: 44px; padding: 0; border-radius: 10px; }
+  .pkcard.pkgc > .pkchk { width: 56px; min-width: 56px; }
+  .pkcard > .pkchk b { font-size: 22px; } .pkcard > .pkchk small { font-size: 10px; white-space: nowrap; }
+  .pkpack { grid-template-columns: repeat(2, minmax(0, 1fr)); } .pkpack label { font-size: 12px; }
+  .pkmem { grid-template-columns: 44px minmax(0, 1fr) auto auto; font-size: 14px; } .pkmem small { display: none; } .pkmem b { font-size: 16px; }
+  .pkact { flex-wrap: wrap; } .pkact .pkb { flex: 1 1 46%; white-space: normal; font-size: 15px; min-height: 46px; }
+  .pkadd .pkb { padding: 0 16px; } .pkadd input { min-width: 0; }
+  .pklogs > div { grid-template-columns: 78px auto minmax(0, 1fr) 40px 36px; font-size: 13px; }
+  .pkqty { flex-wrap: wrap; } .fyr-s .pkb { flex: 1 1 auto; }
+}
+/* 打包區帳號在手機上開：上方分頁列可以換行，不撐出畫面 */
+@media (max-width: 600px) {
+  .padhd { flex-wrap: wrap; gap: 6px 8px; padding-left: 10px; padding-right: 10px; } .padlogo { font-size: 15px; white-space: nowrap; }
+  .padtabs { flex-wrap: wrap; gap: 6px; min-width: 0; } .padtabs a { min-height: 40px; padding: 0 10px; font-size: 15px; white-space: nowrap; gap: 4px; }
+}
