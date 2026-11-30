@@ -262,7 +262,8 @@ function lineRow(l, i) {
   let cost = '';
   if (showCost) {
     const r = l.gid ? costOf(l, edit.date) : null; const base = !l.u && l.unit !== 'a';
-    cost = `<td class="n small c-c">${l.gid && (!r || r.manual) && base ? `<input class="num" data-gcost="${i}" inputmode="decimal" value="${r ? Math.round(r.c * 10000) / 10000 : ''}" placeholder="填成本" title="查無成本時可自行填入，會存到商品資料的手動成本">` : r ? fp4(r.c) : ''}</td><td class="muted small csrc c-src" title="${r ? esc(r.src) : '查無成本'}">${r ? esc(r.src) : l.gid ? '—' : ''}</td>`;
+const auto = l.gid && +l.cost > 0 ? costOf({ ...l, cost: 0 }, edit.date) : null;   // 這行自己填了成本時，系統原本算的（給使用者對照）
+    cost = `<td class="n small c-c">${l.gid ? `<input class="num" data-lcost="${i}" inputmode="decimal" value="${r ? Math.round(r.c * 10000) / 10000 : ''}" placeholder="填成本" style="${r?.line ? 'font-weight:700' : ''}" title="可以直接改：改了只算這張單這一行（利潤、報表照這個）；清空就回到系統自動算的。查不到成本時填的，也會存到商品資料的手動成本">` : ''}</td><td class="muted small csrc c-src" title="${r ? esc(r.src) : '查無成本'}${auto ? esc('；系統自動算的是 ' + fp4(auto.c) + '（' + auto.src + '）') : ''}">${r ? esc(r.src) + (auto ? `<br>自動 ${fp4(auto.c)}` : '') : l.gid ? '—' : ''}</td>`;
   }
   const no = lineSeq(edit.lines)[i];
   return `<tr data-i="${i}"><td class="c-no">${no}</td><td class="c-g"><div class="combo"><input data-f="gid" value="${esc(g ? goodsLabel(g, edit.type) : l.n || '')}" placeholder="打料號、品名、客料號搜尋"></div>${have != null ? `<div class="have ${(T.stock === -1 || T.transfer) && bqty(l, g) > have ? 'bad' : ''}">${esc(wname(edit.wid))}庫存 ${fmtQ(have)} ${esc(g?.unit || '')}</div>` : ''}<div class="have" id="lcv-${i}">${convHtml(l, g)}</div>${l._lp ? `<div class="lp">${esc(l._lp)}</div>` : ''}${edit.type === 'PRC' && g ? prcStockHtml(l, g, i, C) : ''}${edit.type === 'PRC' && g && +l.qty && !prcIsKg(l) && prcKg(l, g) ? `<div class="have">約 ${esc(kgText({ kg: prcKg(l, g), miss: 0 }))}（電鍍按重量計價的話，單位選 KG、數量填重量）</div>` : ''}${g ? `<div class="glinks"><a href="#" data-spec="${i}">規格・圖面${g.dwg ? '（附客戶圖）' : ''}</a><a href="#" data-gedit="${i}">修改商品</a>${edit.cid ? `<a href="#" data-ghist="${i}" title="這個${T.party === 'S' ? '廠商' : '客戶'}、這個商品的歷史交易">歷史明細</a>` : ''}</div>` : ''}</td>
@@ -608,7 +609,17 @@ function bindLines(el) {
     tr.querySelector('[data-spec]')?.addEventListener('click', ev => { ev.preventDefault(); const g = calc().g[l.gid]; if (g) specView(g); });
     tr.querySelector('[data-gedit]')?.addEventListener('click', ev => { ev.preventDefault(); const g = store.get('goods', l.gid); if (g) openMaster('goods', g, null, (id, info) => { if (info?.created) { l.gid = id; edit._dirty = true; } redrawLines(el); }, null, { fromBill: true }); });
     tr.querySelector('[data-ghist]')?.addEventListener('click', ev => { ev.preventDefault(); if (l.gid && edit.cid) lineHistory(l.gid, edit.cid); });
-    tr.querySelector('[data-gcost]')?.addEventListener('change', async ev => { const v = +String(ev.target.value).replace(/,/g, ''); const g = store.get('goods', l.gid); if (!g || !(v > 0)) return; const { id, ...rest } = g; await store.save('goods', id, { ...rest, cost: v }); toast(`已存到商品「${g.name}」的手動成本`); redrawLines(el); });
+    tr.querySelector('[data-lcost]')?.addEventListener('change', async ev => {   // 成本單價可以直接改：記在這一行（l.cost）；清空＝回到自動。原本查不到成本的，順手存到商品的手動成本
+      const raw = String(ev.target.value).replace(/,/g, '').trim(); const v = +raw; edit._dirty = true;
+      if (raw === '') { delete l.cost; toast('已改回系統自動算的成本'); return redrawLines(el); }
+      if (!(v > 0)) { toast('成本要填大於 0 的數字；清空＝用系統自動算的'); return redrawLines(el); }
+      const auto = costOf({ ...l, cost: 0 }, edit.date); const base = !l.u && l.unit !== 'a'; const g = store.get('goods', l.gid);
+      if (auto && !auto.manual && Math.abs(auto.c - v) < 1e-9) { delete l.cost; return redrawLines(el); }
+      l.cost = v;
+      if (g && base && (!auto || auto.manual)) { const { id, ...rest } = g; try { await store.save('goods', id, { ...rest, cost: v }); toast(`這一行成本改成 ${v}，也存到商品「${g.name}」的手動成本`); } catch (e5) { toast('這一行成本已改（商品資料沒存成功）'); } }
+      else toast(`這一行成本改成 ${v}（只算這張單；按儲存才會記下來）`);
+      redrawLines(el);
+    });
     tr.querySelector('[data-del]')?.addEventListener('click', () => { edit.lines.splice(i, 1); if (!edit.lines.length) edit.lines.push({ gid: '', qty: '', price: '' }); redrawLines(el); });
     tr.querySelectorAll('input').forEach(inp => inp.addEventListener('keydown', ev => {
       if (ev.key === 'Enter' && !ev.ctrlKey && !ev.isComposing && inp.dataset.f !== 'gid') { ev.preventDefault(); if (i === edit.lines.length - 1 && inp.dataset.f === 'price') { el.querySelector('#addLine').click(); } else { const next = tr.nextElementSibling?.querySelector('input'); next?.focus(); } }
@@ -687,7 +698,7 @@ async function saveBill(close, then, force, pre) {
   const id = e.id || uid('b');
   const doc = { type: e.type, no: e.no.trim(), date: e.date, note: e.note || '', createdAt: e.createdAt || Date.now(), updatedAt: Date.now() };
   if (T.party) doc.cid = e.cid;
-  if (T.lines) { doc.wid = e.wid; doc.lines = e.lines.map(l => { if (l.txt !== undefined) return { txt: String(l.txt).trim() }; const o = { gid: l.gid || '', qty: +l.qty || 0, price: +l.price || 0 }; if (!l.gid && l.n) { o.n = l.n; if (l.unit) o.unit = l.unit; } if (l.u) o.u = l.u; if (l.sq) o.sq = l.sq; if (String(l.memo || '').trim()) o.memo = String(l.memo).trim(); if (l.unit === 'a' && +l.rate > 1) { o.unit = 'a'; o.rate = +l.rate; } else if (l.u && l.gid) { let r = lineRate(l, C.g[l.gid]); if (r && unitFactor(l.u)[0] === 'kg' && unitFactor(C.g[l.gid].unit || 'PCS')[0] === 'p' && o.qty > 0 && o.qty * r >= 1) r = Math.round(o.qty * r) / o.qty;   // 公斤換支數：湊成整數支
+  if (T.lines) { doc.wid = e.wid; doc.lines = e.lines.map(l => { if (l.txt !== undefined) return { txt: String(l.txt).trim() }; const o = { gid: l.gid || '', qty: +l.qty || 0, price: +l.price || 0 }; if (!l.gid && l.n) { o.n = l.n; if (l.unit) o.unit = l.unit; } if (l.u) o.u = l.u; if (l.sq) o.sq = l.sq; if (+l.cost > 0) o.cost = +l.cost; if (String(l.memo || '').trim()) o.memo = String(l.memo).trim(); if (l.unit === 'a' && +l.rate > 1) { o.unit = 'a'; o.rate = +l.rate; } else if (l.u && l.gid) { let r = lineRate(l, C.g[l.gid]); if (r && unitFactor(l.u)[0] === 'kg' && unitFactor(C.g[l.gid].unit || 'PCS')[0] === 'p' && o.qty > 0 && o.qty * r >= 1) r = Math.round(o.qty * r) / o.qty;   // 公斤換支數：湊成整數支
       if (r && r !== 1) o.rate = r; } if (l.batch) o.batch = l.batch; if (+l.wt > 0) o.wt = +l.wt; if (l.so) o.so = l.so; return o; }); }
   if (T.transfer) doc.toWid = e.toWid;
   if (T.doc) { doc.disc = +e.disc || 0; doc.tax = !!e.tax; for (const k of ['attn', 'valid', 'deliv', 'payterm', 'toBill', 'received', 'fromQuote', 'orderId', 'proc', 'cpo', 'src', 'closed']) if (e[k]) doc[k] = e[k]; delete doc.wid; }

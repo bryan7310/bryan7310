@@ -276,6 +276,7 @@ function costG(g, gid, cls, f, date, purIdx, poIdx, sane, gm) {
 /** loose：不拿單價或牌價檢查合理性（商品資料上看「目前成本」用，進貨單一律優先） */
 export function costOf(l, date, purIdx, gm, poIdx, loose) {
   if (!l.gid) return null; const g = (gm || calc().g)[l.gid];
+  if (+l.cost > 0) return { c: +l.cost, src: '這張單自己填的成本', manual: true, line: true };   // 銷貨單那一行自己填的成本（2026-11-30 使用者要的）：優先，利潤、報表都照這個
   purIdx = purIdx || calc().purIdx; poIdx = poIdx || calc().poIdx;
   const [cls, f] = lineUnit(l, g);
   const sp = +l.price || 0;
