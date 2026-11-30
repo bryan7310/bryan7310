@@ -239,7 +239,7 @@ function drawBill() {
     <div class="f"><label for="b-note">${ship ? '整張單備註（各行都沒填備註時，印在出貨單第一行最後一欄）' : '備註'}</label><textarea id="b-note" style="min-height:44px">${esc(e.note || '')}</textarea></div>
     ${e._err ? `<div class="err">${esc(e._err)}</div>` : ''}`;
   let footer = ship
-    ? `<div class="dd" id="prDD"><button class="btn" id="prMenu" aria-haspopup="true" aria-expanded="false">列印 ▾</button><div class="dd-menu" hidden><button class="btn" id="printHost" title="交給伺服器電腦直接印到 LQ-310 中一刀，不用選紙張">主機直接列印（中一刀）</button><button class="btn" id="printHostNa" title="主機直接列印，不印單價、金額">主機列印（不含金額）</button><button class="btn" id="printShip">列印出貨單</button><button class="btn" id="printShipPn" title="品名前加印客料號">料號列印</button><button class="btn" id="printShipNa">列印（不含金額）</button><button class="btn" id="printShipPnNa" title="品名前加印客料號，不印單價、金額">豐餘列印</button><button class="btn" id="printFm" title="客料號＋品名、數量、單價、金額、採購單號（放大）；品名太長拿掉材質和表面處理">豐民列印</button><button class="btn" id="printRy" title="照如陽舊系統的出貨單：客料號＋品名、單價、金額、採購單號">如陽列印</button>${e.type === 'SALE' ? '<button class="btn" id="printSq" title="照崧泉「訂單出貨憑證」的欄位重印">崧泉列印</button>' : ''}</div></div><button class="btn sm" id="shipFmt" title="調整出貨單格式">格式</button><button class="btn" id="lblBill" ${e.id ? '' : 'title="會先儲存這張單"'}>標籤</button>${e.type === 'SALE' ? `<button class="btn" id="stkAdj" ${e.id ? '' : 'title="會先儲存這張單"'}>調整即時庫存</button><button class="btn" id="kerryBill" title="加進「嘉里託運」清單，到那裡確認後再送出">${e.kerry ? '嘉里 ' + esc(e.kerry.no || '已送') : e.kerryQ ? '已加入嘉里託運' : '嘉里託運'}</button>` : ''}<button class="btn danger" id="delBill" ${e.id ? '' : 'disabled title="還沒儲存的單據不用刪除"'}>刪除單據</button><span class="sp"></span><button class="btn" data-close>取消</button><button class="btn pri" id="saveBill">儲存</button>`
+    ? `<div class="dd" id="prDD"><button class="btn" id="prMenu" aria-haspopup="true" aria-expanded="false">列印 ▾</button><div class="dd-menu" hidden><button class="btn" id="printHost" title="交給伺服器電腦直接印到 LQ-310 中一刀，不用選紙張">主機直接列印（中一刀）</button><button class="btn" id="printHostNa" title="主機直接列印，不印單價、金額">主機列印（不含金額）</button><button class="btn" id="printShip">列印出貨單</button><button class="btn" id="printShipPn" title="品名前加印客料號">料號列印</button><button class="btn" id="printShipNa">列印（不含金額）</button><button class="btn" id="printShipPnNa" title="品名前加印客料號，不印單價、金額">豐餘列印</button><button class="btn" id="printFm" title="客料號＋品名、數量、單價、金額、採購單號（放大）；品名太長拿掉材質和表面處理">豐民列印</button><button class="btn" id="printRy" title="照如陽舊系統的出貨單：客料號＋品名、單價、金額、採購單號">如陽列印</button>${e.type === 'SALE' ? '<button class="btn" id="printSq" title="照崧泉「訂單出貨憑證」的欄位重印">崧泉列印</button>' : ''}</div></div><button class="btn sm" id="shipFmt" title="調整出貨單格式">格式</button><button class="btn" id="lblBill" ${e.id ? '' : 'title="會先儲存這張單"'}>標籤</button>${e.type === 'SALE' ? `<button class="btn" id="stkAdj" title="明細多一欄「盤點後庫存」：填出貨後實際點到的數量，儲存這張單時庫存就改成那個數字">調整即時庫存</button><button class="btn" id="kerryBill" title="加進「嘉里託運」清單，到那裡確認後再送出">${e.kerry ? '嘉里 ' + esc(e.kerry.no || '已送') : e.kerryQ ? '已加入嘉里託運' : '嘉里託運'}</button>` : ''}<button class="btn danger" id="delBill" ${e.id ? '' : 'disabled title="還沒儲存的單據不用刪除"'}>刪除單據</button><span class="sp"></span><button class="btn" data-close>取消</button><button class="btn pri" id="saveBill">儲存</button>`
     : `${e.id ? `<button class="btn danger" id="delBill">刪除</button>` : ''}${e.id && T.doc ? `<button class="btn" id="faxBill">傳真</button>` : ''}${e.id && (e.type === 'QUO' || e.type === 'PO' || e.type === 'PUR' || e.type === 'PRC') ? `<button class="btn" id="printBill">列印</button>` : ''}${e.id && e.type === 'QUO' && !e.toBill ? `<button class="btn" id="toSale">轉成銷貨單</button>` : ''}${e.src ? `<a class="btn" href="${esc(srcUrl(e.src))}" target="_blank" rel="noopener">看原始單</a>` : ''}${e.id && e.type === 'SO' ? `<button class="btn" id="soClose">${e.closed ? '重新打開' : '結案'}</button>${!e.closed && soLeft(e).length ? '<button class="btn pri" id="soShip">出貨（轉銷貨單）</button>' : ''}` : ''}${e.id && e.type === 'PO' && !e.received ? `<button class="btn" id="toPur">轉成進貨單</button>` : ''}<span class="sp"></span><button class="btn" data-close>取消</button><button class="btn pri" id="saveBill">儲存</button>`;
   const nav = navList(e.type); const pos = e.id ? nav.findIndex(b => b.id === e.id) : nav.length;
   let headExtra = T.lines ? `<button class="btn sm" id="navPrev" ${pos > 0 ? '' : 'disabled'} title="Alt+←">◀ 上一張</button><button class="btn sm" id="navNext" ${e.id && pos < nav.length - 1 ? '' : 'disabled'} title="Alt+→">下一張 ▶</button><button class="btn sm pri" id="saveBill2" title="Ctrl+S">儲存</button><button class="btn sm" id="dlgMax">${ls.get('zr.billMax', false) ? '還原' : '放大'}</button>` : '';
@@ -254,7 +254,7 @@ function lineRow(l, i) {
   const C = calc(); const g = C.g[l.gid]; const T = TYPES[edit.type];
   const priced = !T.transfer && edit.type !== 'OUT'; const showCost = ['SALE', 'SALE_RET', 'QUO', 'SO'].includes(edit.type);
   const showWt = WT_TYPES.includes(edit.type);
-  const span = 3 + (priced ? 2 : 0) + 1 + (showCost ? 2 : 0) + (showWt ? 1 : 0);
+  const span = 3 + (edit._cnt ? 1 : 0) + (priced ? 2 : 0) + 1 + (showCost ? 2 : 0) + (showWt ? 1 : 0);
   const del = `<td class="c-del"><button class="icon-btn" data-del="${i}" aria-label="刪除這行"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button></td>`;
   if (l.txt !== undefined) return `<tr data-i="${i}" class="noteln"><td class="c-no"></td><td colspan="${span}"><div style="display:flex;align-items:center;gap:6px"><span class="pill" style="flex:none">備註</span><input data-f="txt" value="${esc(l.txt)}" placeholder="這一行備註，會印在單據上（例如：以上請分兩包裝、急件）"></div></td>${del}</tr>`;
   const have = lineHave(l);
@@ -268,6 +268,7 @@ function lineRow(l, i) {
   return `<tr data-i="${i}"><td class="c-no">${no}</td><td class="c-g"><div class="combo"><input data-f="gid" value="${esc(g ? goodsLabel(g, edit.type) : l.n || '')}" placeholder="打料號、品名、客料號搜尋"></div>${have != null ? `<div class="have ${(T.stock === -1 || T.transfer) && bqty(l, g) > have ? 'bad' : ''}">${esc(wname(edit.wid))}庫存 ${fmtQ(have)} ${esc(g?.unit || '')}</div>` : ''}<div class="have" id="lcv-${i}">${convHtml(l, g)}</div>${l._lp ? `<div class="lp">${esc(l._lp)}</div>` : ''}${edit.type === 'PRC' && g ? prcStockHtml(l, g, i, C) : ''}${edit.type === 'PRC' && g && +l.qty && !prcIsKg(l) && prcKg(l, g) ? `<div class="have">約 ${esc(kgText({ kg: prcKg(l, g), miss: 0 }))}（電鍍按重量計價的話，單位選 KG、數量填重量）</div>` : ''}${g ? `<div class="glinks"><a href="#" data-spec="${i}">規格・圖面${g.dwg ? '（附客戶圖）' : ''}</a><a href="#" data-gedit="${i}">修改商品</a>${edit.cid ? `<a href="#" data-ghist="${i}" title="這個${T.party === 'S' ? '廠商' : '客戶'}、這個商品的歷史交易">歷史明細</a>` : ''}</div>` : ''}</td>
     <td class="c-q"><input data-f="qty" class="num" inputmode="decimal" value="${esc(l.qty)}"></td>
     <td class="c-u">${g ? `<select data-f="unit">${units.map(([v, lb]) => `<option value="${v}" ${(l.unit === 'a' ? 'a' : l.u || g.unit || 'PCS') === v ? 'selected' : ''}>${esc(lb)}</option>`).join('')}</select>` : `<input data-f="nu" value="${esc(l.unit || '')}" placeholder="單位">`}</td>
+    ${edit._cnt ? `<td class="c-k">${g ? `<input data-f="cnt" class="num" inputmode="decimal" value="${esc(l.cnt ?? '')}" placeholder="不動" title="出貨後實際點到的數量（${esc(g.unit || 'PCS')}）；儲存後庫存就是這個數字">` : ''}</td>` : ''}
     ${priced ? `<td class="c-p"><input data-f="price" class="num" inputmode="decimal" value="${esc(l.price)}">${(w => w ? `<div class="pwarn">${esc(w)}</div>` : '')(priceWarn(l, g))}</td><td class="n c-s" id="ls-${i}">${fmt(lineAmt(l))}</td>` : ''}
     <td class="c-m"><input data-f="memo" value="${esc(l.memo || '')}" placeholder="${edit.type === 'SALE' || edit.type === 'SALE_RET' ? '例如採購單號' : ''}"></td>
     ${cost}${showWt ? `<td class="c-wt">${g && unitFactor(g.unit || 'PCS')[0] === 'p' ? `<input data-f="wt" class="num" inputmode="decimal" value="${esc(l.wt ?? '')}" placeholder="${(w => w ? fp4(w) : '')(goodsWt(g))}" title="每支幾公克">` : ''}</td>` : ''}${del}</tr>`;
@@ -461,7 +462,10 @@ function bindBill(el, close) {
   };
   el.querySelector('#ryPo')?.addEventListener('click', () => ryf.click());
   el.querySelector('#shipFmt')?.addEventListener('click', () => shipFormat(e));
-  el.querySelector('#stkAdj')?.addEventListener('click', afterSave(b => stockAdjust(b)));
+  el.querySelector('#stkAdj')?.addEventListener('click', () => {   // 明細多一欄「盤點後庫存」；再按一次收起來（填的數字留著，收起來就不會寫入）
+    edit._cnt = !edit._cnt; cntHead(el); redrawLines(el);
+    if (edit._cnt) { toast('已加「盤點後庫存」欄：填出貨後實際點到的數量，按儲存就會把庫存改成那個數字'); setTimeout(() => el.querySelector('#lines [data-f="cnt"]')?.focus(), 50); }
+  });
   el.querySelector('#lblBill')?.addEventListener('click', afterSave(b => labelPicker(b)));
   el.querySelector('#faxBill')?.addEventListener('click', () => faxDialog(e, () => drawBill()));
   el.querySelector('#toSale')?.addEventListener('click', () => convertBill(e, 'SALE', close));
@@ -488,6 +492,33 @@ function bindBill(el, close) {
     if (ev.altKey && (ev.key === 'ArrowLeft' || ev.key === 'ArrowRight')) { ev.preventDefault(); go(ev.key === 'ArrowLeft' ? -1 : 1); }
   });
   updateTotals(el);
+}
+/** 明細表頭的「盤點後庫存」欄（按「調整即時庫存」才出現，排在單位後面） */
+function cntHead(el) {
+  const tr = el.querySelector('#lines thead tr'); if (!tr) return; const th = tr.querySelector('.c-kh');
+  if (!edit._cnt) { th?.remove(); } else if (!th) tr.children[3].insertAdjacentHTML('afterend', `<th class="r c-kh" style="width:120px" title="出貨後實際點到的數量（商品的基本單位）。儲存這張單時，${esc(wname(edit.wid))}的庫存就改成這個數字，差異自動開其他入庫／出庫單；沒填的不動">盤點後庫存</th>`);
+  el.querySelector('#stkAdj')?.classList.toggle('pri', !!edit._cnt);
+}
+/** 存檔後：把填了「盤點後庫存」的商品，庫存改成那個數字（跟系統的差異開其他入庫／出庫單補平，記盤點日）。回傳給使用者看的文字 */
+async function applyCounts(e, doc, id) {
+  const cnt = new Map(); for (const l of e.lines) { if (!l.gid || l.txt !== undefined || String(l.cnt ?? '').trim() === '') continue; const v = parseFloat(String(l.cnt).replace(/,/g, '')); if (!isNaN(v)) cnt.set(l.gid, v); }
+  if (!cnt.size) return '';
+  const wid = doc.wid || defWh()?.id; const d = today(); const ins = [], outs = []; const ops = []; const txt = [];
+  for (const [gid, v] of cnt) {
+    const g0 = store.get('goods', gid); if (!g0) continue; const diff = Math.round((v - qtyAt(gid, wid)) * 1000) / 1000;
+    if (diff > 0) ins.push({ gid, qty: diff, price: 0 }); else if (diff < 0) outs.push({ gid, qty: -diff, price: 0 });
+    const { id: _i, _by, ...r } = g0; ops.push({ col: 'goods', id: gid, data: { ...r, cntAt: d, updatedAt: Date.now() } });
+    txt.push(`${g0.code || g0.name} → ${fmtQ(v)}${diff ? `（${diff > 0 ? '+' : ''}${fmtQ(diff)}）` : '（相符）'}`);
+  }
+  const made = []; const used = store.list('bills');
+  for (const [type, lines] of [['IN', ins], ['OUT', outs]]) {
+    if (!lines.length) continue; const no = nextNo(type, d, [...used, ...ops.filter(o => o.col === 'bills').map(o => o.data)]);
+    ops.push({ col: 'bills', id: uid('b'), data: { type, no, date: d, wid, lines, ref: id, note: `盤點調整（${TYPES[doc.type].name} ${doc.no}）`, createdAt: Date.now(), updatedAt: Date.now(), createdBy: store.user.id } });
+    made.push(`${TYPES[type].name} ${no}`);
+  }
+  await store.batch(ops);
+  store.log(made.length ? '新增' : '修改', `${made.length ? made.join('、') + '｜' : ''}盤點調整（${TYPES[doc.type].name} ${doc.no}）：${txt.join('、')}`);
+  return `庫存已改成盤點數：${txt.join('、')}`;
 }
 function redrawLines(el) { const tb = el.querySelector('#lines tbody'); if (!tb) return; tb.innerHTML = edit.lines.map((l, i) => lineRow(l, i)).join(''); bindLines(el); updateTotals(el); }
 function applyLast(l, g) {
@@ -626,7 +657,8 @@ export function billChecks(e) {
 async function saveBill(close, then, force, pre) {
   const e = edit, T = TYPES[e.type]; let err = '';
   const C = calc();
-  if (!e.date) err = '請填單據日期';
+  if (e._cnt && e.lines.some(l => l.gid && String(l.cnt ?? '').trim() !== '' && isNaN(parseFloat(String(l.cnt).replace(/,/g, ''))))) err = '「盤點後庫存」要填數字（不改的那行留空白）';
+  else if (!e.date) err = '請填單據日期';
   else if (!String(e.no).trim()) err = '請填單號';
   else if (!e.hist && store.list('bills').some(b => b.no === e.no.trim() && b.id !== e.id && b.type === e.type && !b.hist)) err = '單號重複';
   else if (T.party && !e.cid && !(e.hist && e.cn)) err = `請選擇${T.party === 'C' ? '客戶' : '供應商'}`;
@@ -661,7 +693,8 @@ async function saveBill(close, then, force, pre) {
   // 進貨單上填了單重、商品資料還沒有單重的：順手記到商品資料，之後公斤換支數就有依據
   if (e.type === 'PUR') { const done = new Set(); for (const l of doc.lines) { const g0 = l.gid && !done.has(l.gid) ? store.get('goods', l.gid) : null; if (!g0 || !(+l.wt > 0) || +g0.wt > 0) continue; done.add(l.gid); try { await store.save('goods', g0.id, { ...g0, wt: +l.wt }); } catch (e3) { /* 記不進去不影響進貨單 */ } } if (done.size) toast(`已把單重記到 ${done.size} 個商品的商品資料`); }
   store.log(e.id ? '修改' : '新增', `${T.name} ${doc.no}${T.party ? '｜' + cname(doc.cid) : ''}｜${fmt(T.lines ? totals(doc).total : doc.amount)} 元`);
-  close(); toast(`${T.name} ${doc.no} 已儲存`);
+  let cntMsg = ''; if (e._cnt && T.lines) { try { cntMsg = await applyCounts(e, doc, id); } catch (e4) { cntMsg = '但是庫存沒有改成功：' + (e4.message || e4) + '（請到「庫存數量」調整）'; } }
+  close(); toast(`${T.name} ${doc.no} 已儲存${cntMsg ? '。' + cntMsg : ''}`);
   onSavedCb && onSavedCb({ ...doc, id });
   if (then) { openBill(null, id, onSavedCb); setTimeout(() => edit && edit.id === id && then(edit), 50); }   // 儲存後重新打開這張單，再做標籤／調整庫存
 }
