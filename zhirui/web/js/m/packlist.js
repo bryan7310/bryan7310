@@ -6,7 +6,8 @@ import { store } from '../core/store.js';
 import { calc, cshort } from '../core/calc.js';
 import { addStaffLabel } from './staff.js';
 import { adjustStock } from './stock.js';
-import { packBom } from '../core/packbom.js';
+import { packBom, packInfo } from '../core/packbom.js';
+export { packInfo };
 
 const SOON = 3;
 const ui = { tab: 'active', q: '', cust: '', open: new Set(), exp: new Set() };   // open：展開看登記紀錄的排程；exp：點開看內容的排程；cust：客戶篩選
@@ -49,11 +50,15 @@ function listHtml(list) {
     const u = esc(o.unit || '');
     const ex = ui.exp.has(o.id);
     const head = `<button type="button" class="pkhead" data-a="exp" aria-expanded="${ex}"><span class="pkhd-d"><b>${o.due ? esc(slash(o.due).slice(5)) : '—'}</b>${tag}</span><span class="pkhd-n">${esc(pname(o))}</span><span class="pkhd-q"><b>${esc(need ? fmtQ(need) : o.qty || '')}</b> ${u}${got > 0 && !st.done ? `<small>已包 ${fmtQ(got)}</small>` : ''}</span><span class="pkhd-c" aria-hidden="true">${ex ? '▴' : '▾'}</span></button>`;
-    if (!ex) return `<div class="card pkcard pkshut ${st.done ? 'done' : got > 0 || st.pack ? 'doing' : ''}" data-id="${esc(o.id)}">${head}</div>`;
-    return `<div class="card pkcard pkopen ${st.done ? 'done' : got > 0 || st.pack ? 'doing' : ''}" data-id="${esc(o.id)}">${head}
+    // 每一筆右邊都有「完成」勾選：不用展開就能勾（會問一次，把還沒登記的數量補登成今天包完）
+    const chk = `<button type="button" class="pkchk ${st.done ? 'on' : ''}" data-a="${st.done ? 'undo' : 'done'}" aria-label="${st.done ? '取消完成' : '包裝完成'}"><b>${st.done ? '☑' : '☐'}</b><small>完成</small></button>`;
+    if (!ex) return `<div class="card pkcard pkshut ${st.done ? 'done' : got > 0 || st.pack ? 'doing' : ''}" data-id="${esc(o.id)}">${head}${chk}</div>`;
+    return `<div class="card pkcard pkopen ${st.done ? 'done' : got > 0 || st.pack ? 'doing' : ''}" data-id="${esc(o.id)}">${head}${chk}
       <div class="pkmain">${o.gid ? `<button type="button" class="pkname" data-a="bom">${esc(pname(o))}<i>${(g(o)?.bom || []).length ? `配方 ${g(o).bom.length} 種 ›` : '看配方 ›'}</i></button>` : `<b>${esc(pname(o))}</b>`}<small>${esc(g(o)?.code || '')}${cn(o) ? `${g(o)?.code ? '・' : ''}客戶 ${esc(cn(o))}` : ''}</small>
         <div class="pkqty"><b>${esc(need ? fmtQ(need) : o.qty || '')}</b> ${u}${sq === null ? '' : `<button type="button" class="pkstk ${!st.done && left > 0 && sq < left ? 'bad' : ''}" data-a="stk" aria-label="調整庫存">庫存 ${fmtQ(sq)}${!st.done && left > 0 && sq < left ? '（不夠）' : ''} ›</button>`}</div>
-        ${o.note ? `<div class="pknote">${esc(o.note)}</div>` : ''}</div>
+        ${o.note ? `<div class="pknote">${esc(o.note)}</div>` : ''}
+        ${o.gid ? (() => { const P = packInfo(o); const pu = !u || /^pcs$/i.test(u) ? '支' : u; return `<div class="pkpack"><label>單重 g／${pu}<input data-pf="wt" inputmode="decimal" enterkeyhint="done" value="${esc(P.wt)}" placeholder="沒有單重" aria-label="單重"></label><label>一包幾${pu}<input data-pf="pack" inputmode="decimal" enterkeyhint="done" value="${esc(P.pack)}" placeholder="例如 3000" aria-label="一包幾支"></label><label>尾數<input data-pf="tail" inputmode="decimal" enterkeyhint="done" value="${esc(P.pack > 0 ? P.tail : '')}" placeholder="${P.pack > 0 ? '0' : '先填一包幾支'}" ${P.pack > 0 ? '' : 'disabled'} aria-label="尾數"></label>
+          <div class="pkpk-s">${P.pack > 0 ? `共 <b>${fmtQ(P.full)}</b> 包 × ${fmtQ(P.pack)}${+P.tail ? ` ＋ 尾數 <b>${fmtQ(+P.tail)}</b>` : ''}${P.wt ? `・每包約 ${fmtQ(+(P.pack * P.wt / 1000).toPrecision(4))} kg` : ''}${P.total !== P.need ? `<em>合計 ${fmtQ(P.total)}，跟排程 ${fmtQ(P.need)} 不一樣</em>` : ''}` : '單重、一包幾支是預設值，不一樣就點進去改；尾數會自動算，也可以改。'}</div></div>`; })() : ''}</div>
       <div class="pkprog"><div class="pkbarr"><i style="width:${pct}%"></i></div>
         <div class="pkpt"><span>已包 <b>${fmtQ(got)}</b>${need ? `／${fmtQ(need)}` : ''} ${u}${todayQ ? `（今天 ${fmtQ(todayQ)}）` : ''}</span>${st.done ? '' : `<span>還剩 <b>${fmtQ(left)}</b></span>`}${logs.length ? `<button type="button" class="link" data-a="logs">${ui.open.has(o.id) ? '收起紀錄' : `紀錄 ${logs.length} 筆`}</button>` : ''}</div>
         ${ui.open.has(o.id) && logs.length ? `<div class="pklogs">${logs.map((l, i) => `<div><span>${logTime(l)}</span><b>${fmtQ(num(l.qty))} ${u}</b><span class="muted">${esc(l.by || '')}</span><button type="button" class="link" data-a="dellog" data-li="${i}" aria-label="刪除這筆紀錄">×</button></div>`).join('')}</div>` : ''}</div>
@@ -116,6 +121,23 @@ export function packPage(view, opt = {}) {
     }
   };
   $('#pkl').addEventListener('click', ev => { const b = ev.target.closest('[data-a]'); if (b) act1(b, b.dataset.a); });
+  // 包裝資料（單重、一包幾支、尾數）：點進去整格選起來，改了就存在這筆排程上；商品資料原本沒有單重／每包數量的順手補上
+  $('#pkl').addEventListener('focusin', ev => { if (ev.target.matches('[data-pf]')) setTimeout(() => { try { ev.target.select(); } catch (e) {} }, 0); });
+  $('#pkl').addEventListener('change', async ev => {
+    const inp = ev.target; if (!inp.matches('[data-pf]')) return; const o = store.get('packs', inp.closest('[data-id]').dataset.id); if (!o) return;
+    const k = inp.dataset.pf; const raw = String(inp.value).trim().replace(/,/g, ''); const v = raw === '' ? '' : num(raw);
+    if (raw !== '' && !(v >= 0)) { toast('請填數字'); return; }
+    const d = { ...o }; if (v === '' || (k !== 'tail' && !(v > 0))) delete d[k]; else d[k] = v;
+    if (k === 'pack') delete d.tail;   // 改了一包幾支：尾數重新自動算
+    const gg = g(o);
+    try {
+      const ops = [{ col: 'packs', id: o.id, data: (({ id, ...r }) => r)(d) }];
+      if (gg && v > 0 && (k === 'wt' || k === 'pack') && !(+gg[k] > 0)) ops.push({ col: 'goods', id: gg.id, data: (({ id, ...r }) => r)({ ...gg, [k]: v }) });
+      await store.batch(ops); toast(k === 'wt' ? '單重已更新' : k === 'pack' ? '一包幾支已更新，尾數重新算好了' : '尾數已更新');
+    } catch (e) { toast('儲存失敗：' + (e.message || e)); }
+    redraw();
+  });
+  $('#pkl').addEventListener('keydown', ev => { if (ev.key === 'Enter' && ev.target.matches('[data-pf]')) { ev.preventDefault(); ev.target.blur(); } });
   $('#pkl').addEventListener('keydown', ev => { if (ev.key === 'Enter' && ev.target.matches('[data-n]')) { ev.preventDefault(); const b = ev.target.closest('[data-id]').querySelector('[data-a="add"]'); act1(b, 'add'); } });
 }
 /** 點品名：看配方（全螢幕；每包幾個、還要用多少、庫存夠不夠） */

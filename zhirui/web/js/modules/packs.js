@@ -5,11 +5,12 @@ import { $, esc, today, daysLeft, uid, qTerms, matchQ, slash, fmtQ } from '../co
 import { store } from '../core/store.js';
 import { toast, modal, confirm, tabs, combo, onSearch } from '../core/ui.js';
 import { customers, cshort, calc, goodsLabel } from '../core/calc.js';
-import { packBom } from '../core/packbom.js';
+import { packBom, packInfo } from '../core/packbom.js';
 import { stockBtn, bindStockBtns } from './stockadj.js';
 import { lineHistory, goodsHistory } from './_bills.js';
 import { importPacks } from './packs_import.js';
 import { lblNum } from './labels.js';
+
 
 const SOON = 3;   // 幾天內到期算「快到了」
 const ui = { tab: 'active', q: '', cust: '', grp: new Set(), sel: new Set() };   // sel：勾選的排程（一起標包裝中、導入豐餘標籤）；   // grp：展開中的客戶（同客戶排程多的會先縮成一列）
@@ -43,7 +44,7 @@ function draw(el) {
   el.innerHTML = `<div class="head"><h1>包裝螺絲排程</h1><span class="sp"></span>${tabs('pk', [['active', `進行中 ${active.length}`], ['done', '已完成']], ui.tab)}<button class="btn" id="pkImp" title="從 Excel 一次匯入多筆排程">匯入 Excel</button><button class="btn pri" id="pkNew">＋ 新增排程</button></div>
     ${ui.tab === 'active' ? `<div class="kpis k3"><div class="kpi ${late.length ? 'alert' : ''}"><span>逾期</span><b>${late.length}</b></div><div class="kpi"><span>${SOON} 天內要交</span><b>${soon.length}</b></div><div class="kpi"><span>進行中</span><b>${active.length}</b></div></div>` : ''}
     <div class="panel"><div class="tools"><input type="search" id="pkQ" style="width:240px;flex:none" placeholder="搜尋商品、料號、客戶" value="${esc(ui.q)}"><span class="muted small nowrap">${list.length} 筆</span><div class="od-vs"><button type="button" class="od-v${ui.cust ? '' : ' on'}" data-v="">全部</button>${custs.map(v => `<button type="button" class="od-v${v === ui.cust ? ' on' : ''}" data-v="${esc(v)}">${esc(v)}<i>${ccnt[v] || 0}</i></button>`).join('')}</div></div>
-    ${ui.sel.size ? `<div class="banner info" style="margin-top:10px;display:flex;gap:8px;align-items:center;flex-wrap:wrap"><b>已勾 ${ui.sel.size} 筆</b><button class="btn" id="pkSelPack" title="這幾筆一起標成包裝中（平板、App 看得到）">一起標成「包裝中」</button><button class="btn pri" id="pkSelLbl" title="把這幾筆加到「標籤列印 › 豐餘標籤」，在那邊填單重、每包數量後列印">導入豐餘標籤</button><span class="sp"></span><button class="btn ghost" id="pkSelNone">取消勾選</button></div>` : ''}
+    ${ui.sel.size ? `<div class="banner info" style="margin-top:10px;display:flex;gap:8px;align-items:center;flex-wrap:wrap"><b>已勾 ${ui.sel.size} 筆</b><button class="btn" id="pkSelPack" title="這幾筆一起標成包裝中（平板、App 看得到）">一起標成「包裝中」</button><button class="btn" id="pkSelDone" title="這幾筆一起標成已完成">一起標成「已完成」</button><button class="btn pri" id="pkSelLbl" title="把這幾筆加到「標籤列印 › 豐餘標籤」，在那邊填單重、每包數量後列印">導入豐餘標籤</button><span class="sp"></span><button class="btn ghost" id="pkSelNone">取消勾選</button></div>` : ''}
     <div class="tw" style="margin-top:10px"><table><thead><tr><th style="width:30px"></th><th>預交日期</th><th>客戶</th><th>商品</th><th class="n">數量</th><th class="n">庫存</th><th>已包／還剩</th><th>進度</th><th>備註</th><th></th></tr></thead><tbody>${(() => { const row = (o, i) => {
       const dl = o.due ? daysLeft(o.due) : null; const st = o.steps || {};
       const tag = o.due && !st.done ? (dl < 0 ? `<span class="pill bad">逾期 ${-dl} 天</span>` : dl <= SOON ? `<span class="pill warn">${dl === 0 ? '今天' : dl + ' 天後'}</span>` : '') : '';
@@ -90,12 +91,19 @@ function draw(el) {
     try { await store.batch(ps.map(o => { const data = { ...o, steps: { ...(o.steps || {}), pack: true } }; delete data.id; return { col: 'packs', id: o.id, data }; })); } catch (e) { return toast(saveErr(e)); }
     store.log('包裝螺絲', `${ps.length} 筆一起標成包裝中`); toast(`${ps.length} 筆已標成包裝中`);
   });
+  $('#pkSelDone', el)?.addEventListener('click', async () => {
+    const ps = picked().filter(o => !isDone(o)); if (!ps.length) return toast('勾的這幾筆都已經完成了');
+    if (!await confirm(`${ps.length} 筆一起標成「已完成」？\n完成後會移到「已完成」分頁。`, { ok: '標成已完成' })) return;
+    const now = new Date().toISOString();
+    try { await store.batch(ps.map(o => { const data = { ...o, steps: { ...(o.steps || {}), pack: true, done: true, doneAt: today(), doneTime: now } }; delete data.id; return { col: 'packs', id: o.id, data }; })); } catch (e) { return toast(saveErr(e)); }
+    store.log('包裝螺絲', `${ps.length} 筆一起標成已完成`); ui.sel.clear(); toast(`${ps.length} 筆已完成`);
+  });
   $('#pkSelLbl', el)?.addEventListener('click', async () => {
     const ps = picked(); const bad = ps.filter(o => !o.gid || !store.get('goods', o.gid)); const ok = ps.filter(o => !bad.includes(o)); if (!ok.length) return toast('勾的這幾筆都沒有對到商品，不能印豐餘標籤');
     const have = store.list('labels').filter(x => x.type === 'fy'); const dupN = ok.filter(o => have.some(x => x.packId === o.id)).length;
     if (!await confirm(`把 ${ok.length} 筆導入「標籤列印 › 豐餘標籤」？${bad.length ? `\n（另外 ${bad.length} 筆沒有對到商品，略過）` : ''}${dupN ? `\n其中 ${dupN} 筆之前導入過、還在清單裡，會再加一次。` : ''}\n\n導入後在那一頁確認單重、每包數量，再按列印。`, { ok: '導入' })) return;
     const ops = ok.map(o => { const g = store.get('goods', o.gid); const po = (/採購單\s*([0-9A-Za-z\-]+)/.exec(String(o.note || '')) || [])[1] || '';
-      return { col: 'labels', id: uid('L'), data: { type: 'fy', gid: o.gid, billNo: '', packId: o.id, name: g.name, pn: String(g.spec || ''), spec: lblNum(g.name), po, qty: String(Math.round(parseFloat(String(o.qty).replace(/,/g, '')) || 0)), wt: g.wt || '', pack: g.pack || '', at: Date.now() } }; });
+      return { col: 'labels', id: uid('L'), data: { type: 'fy', gid: o.gid, billNo: '', packId: o.id, name: g.name, pn: String(g.spec || ''), spec: lblNum(g.name), po, qty: String(Math.round(packInfo(o).total || 0)), wt: packInfo(o).wt || '', pack: packInfo(o).pack || '', at: Date.now() } }; });   // 單重、每包數量、尾數：現場在 App／平板改過的優先
     try { await store.batch(ops); } catch (e) { return toast('導入失敗：' + (e.message || e)); }
     store.log('標籤', `包裝螺絲排程 ${ok.length} 筆導入豐餘標籤`); ui.sel.clear(); toast(`已導入 ${ok.length} 筆豐餘標籤`); location.hash = '#labels/fy';
   });

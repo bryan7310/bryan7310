@@ -413,9 +413,14 @@ body.pad .card { border: 1px solid var(--line); }
 .pkcard { display: grid; grid-template-columns: 74px 1fr; gap: 10px 12px; align-items: start; border-left: 6px solid var(--line); }
 .pkcard.doing { border-left-color: var(--text); }
 .pkcard.done { opacity: .75; }
-.pkcard.pkopen { grid-template-columns: 1fr; grid-column: 1 / -1; }
+.pkcard.pkopen { grid-template-columns: 1fr auto; grid-column: 1 / -1; }
+.pkcard.pkshut { grid-template-columns: 1fr auto; align-items: center; }
+.pkopen > .pkmain { grid-column: 1 / -1; }
+.pkchk { appearance: none; display: grid; justify-items: center; align-content: center; gap: 0; min-width: 62px; min-height: 54px; padding: 2px 6px; border: 2px solid var(--line); border-radius: 12px; background: var(--card); color: var(--text); font: inherit; cursor: pointer; touch-action: manipulation; }
+.pkchk b { font-size: 26px; line-height: 1; } .pkchk small { font-size: 12px; color: var(--muted); }
+.pkchk.on { border-color: var(--text); }
 .pkcard.pkshut { padding-top: 0; padding-bottom: 0; }
-.pkhead { appearance: none; grid-column: 1 / -1; display: grid; grid-template-columns: 92px 1fr auto 22px; gap: 12px; align-items: center; width: 100%; min-height: 60px; padding: 6px 0; border: 0; background: none; color: var(--text); font: inherit; text-align: left; cursor: pointer; touch-action: manipulation; }
+.pkhead { appearance: none; grid-column: 1; display: grid; grid-template-columns: 92px 1fr auto 22px; gap: 12px; align-items: center; width: 100%; min-height: 60px; padding: 6px 0; border: 0; background: none; color: var(--text); font: inherit; text-align: left; cursor: pointer; touch-action: manipulation; }
 .pkopen .pkhead { border-bottom: 1px dashed var(--line); }
 .pkhd-d { display: grid; justify-items: start; gap: 2px; }
 .pkhd-d b { font-size: 22px; font-variant-numeric: tabular-nums; }
@@ -425,6 +430,12 @@ body.pad .card { border: 1px solid var(--line); }
 .pkhd-q small { display: block; color: var(--muted); font-size: 12px; }
 .pkhd-c { color: var(--muted); font-size: 18px; text-align: center; }
 .pkcust { margin: 0 0 10px; flex-wrap: wrap; }
+.pkpack { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px 8px; margin-top: 6px; padding: 8px; border: 2px solid var(--line); border-radius: 12px; }
+.pkpack label { display: grid; gap: 3px; font-size: 13px; color: var(--muted); min-width: 0; }
+.pkpack input { font: inherit; font-size: 20px; font-weight: 700; height: 46px; min-width: 0; width: 100%; border: 2px solid var(--text); border-radius: 10px; padding: 0 8px; background: var(--card); color: var(--text); text-align: right; font-variant-numeric: tabular-nums; }
+.pkpack input:disabled { border-color: var(--line); opacity: .6; }
+.pkpack input::placeholder { font-size: 13px; font-weight: 400; }
+.pkpk-s { grid-column: 1 / -1; font-size: 14px; } .pkpk-s b { font-size: 17px; } .pkpk-s em { display: block; font-style: normal; color: var(--bad); }
 .pkdue { display: grid; justify-items: center; gap: 2px; text-align: center; }
 .pkdue b { font-size: 22px; font-variant-numeric: tabular-nums; }
 .pkdue small { color: var(--muted); font-size: 12px; }

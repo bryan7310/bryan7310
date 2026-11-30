@@ -17,3 +17,14 @@ export function packBom(o) {
   });
   return { g, need, left, labor: +g?.labor || 0, rows };
 }
+
+/** 這筆排程的包裝資料：單重（g）、一包幾支、尾數。排程自己填過的優先，沒有就用商品資料的；尾數沒填過＝數量除以一包的餘數（電腦版導入豐餘標籤、App／平板包裝排程共用） */
+export function packInfo(o) {
+  const gg = (o.gid && store.get('goods', o.gid)) || {}; const need = parseFloat(String(o.qty ?? '').replace(/,/g, '')) || 0;
+  const own = k => o[k] != null && o[k] !== '';
+  const wt = own('wt') ? +o.wt : +gg.wt > 0 ? +gg.wt : ''; const pack = own('pack') ? +o.pack : +gg.pack > 0 ? +gg.pack : '';
+  const tail = own('tail') ? +o.tail : pack > 0 ? +(need % pack).toPrecision(10) : '';
+  const full = pack > 0 ? Math.floor(need / pack) : 0;
+  const total = pack > 0 ? +(full * pack + (+tail || 0)).toPrecision(10) : need;
+  return { wt, pack, tail, full, total, need };
+}
