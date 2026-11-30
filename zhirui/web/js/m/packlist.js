@@ -98,6 +98,15 @@ function fixDone(d) {
   else if (steps.done) { steps.done = false; delete steps.doneAt; delete steps.doneTime; }
   return { ...d, steps };
 }
+/** 豐餘的排程登記／完成以前：標籤還沒印就先提醒（已經印了就不提醒）。回傳 true＝使用者要先去印，這次不登記 */
+function needPrint(mem) {
+  if (!mem.length || !isFy(mem[0])) return false; const ids = mem.map(o => o.id); const L = fySent(ids); const un = L.filter(x => !x.printedAt);
+  if (L.length && !un.length) return false;   // 都印過了
+  const msg = L.length ? `豐餘標籤還沒印（佇列裡 ${un.length} 筆還沒印）！\n請先印標籤，再登記包好。` : '豐餘標籤還沒送、還沒印！\n請先按「送到豐餘標籤」把標籤印出來，再登記包好。';
+  if (window.confirm(`${msg}\n\n按「取消」＝先回去印標籤（建議）\n按「確定」＝不印，直接登記`)) return false;
+  if (L.length) fySheet(ids); else toast('先按下面的「送到豐餘標籤」，再按「🖨 豐餘標籤」列印');
+  return true;
+}
 /** 包裝排程送出去、還在佇列裡的豐餘標籤（全部） */
 const fyQueue = () => store.list('labels').filter(x => x.type === 'fy' && fyIds(x).length);
 /** 包裝資料那一塊：單重、一包幾支、幾包、尾數（都是預設值，點進去可以改），下面一顆「登記這次」。n：合併幾筆 */
@@ -175,7 +184,7 @@ export function packPage(view, opt = {}) {
     if (a === 'fyq') { const ids = (gk ? groupOf(gk) : [store.get('packs', card.dataset.id)].filter(Boolean)).map(o => o.id); if (ids.length) fySheet(ids); return; }
     if (a === 'gexp') { ui.exp.has('g:' + gk) ? ui.exp.delete('g:' + gk) : ui.exp.add('g:' + gk); redraw(); return; }
     if (a === 'gdone') {
-      const mem = groupOf(gk); if (!mem.length) return; const who0 = store.user?.name || ''; const tot = mem.reduce((x, o) => x + num(o.qty), 0); const lf = mem.reduce((x, o) => x + Math.max(0, num(o.qty) - packedQty(o)), 0);
+      const mem = groupOf(gk); if (!mem.length) return; if (needPrint(mem)) return; const who0 = store.user?.name || ''; const tot = mem.reduce((x, o) => x + num(o.qty), 0); const lf = mem.reduce((x, o) => x + Math.max(0, num(o.qty) - packedQty(o)), 0);
       if (!window.confirm(`「${pname(mem[0])}」${mem.length} 筆、合計 ${fmtQ(tot)} ${mem[0].unit || ''} 都包完了嗎？\n${lf > 0 ? `還沒登記的 ${fmtQ(+lf.toPrecision(10))} 會補登成今天包完，` : ''}這 ${mem.length} 筆都算完成。`)) return;
       const L0 = uid('pl'); const ops = mem.map(o => { const l = Math.max(0, +(num(o.qty) - packedQty(o)).toPrecision(10)); const out = l > 0 ? withLog(o, l, who0, L0) : { ...o, steps: { ...(o.steps || {}) } }; out.steps = { ...out.steps, pack: true, done: true, doneAt: today(), doneTime: nowIso() }; const { id, ...d } = out; return { col: 'packs', id: o.id, data: d }; });
       if (lf > 0) ops.push(...linkOps(mem.map(o => o.id), L0));
@@ -201,6 +210,7 @@ export function packPage(view, opt = {}) {
       const mem = gk ? groupOf(gk) : [store.get('packs', card.dataset.id)].filter(Boolean); if (!mem.length) return;
       const P = packInfo(gk ? groupVirt(mem) : mem[0]); const amt = P.total; const u0 = mem[0].unit || ''; const who0 = store.user?.name || '';
       if (!(amt > 0)) { toast('這次的數量是 0，先填幾包、尾數'); return; }
+      if (needPrint(mem)) return;
       if (P.need > 0 && amt > P.left && !window.confirm(overMsg(P.need, P.got, amt, u0))) return;
       if (!window.confirm(`登記這次包好 ${fmtQ(amt)} ${u0}？\n${fmtQ(P.bags)} 包 × ${fmtQ(P.pack)}${+P.tail ? ` ＋ 尾數 ${fmtQ(+P.tail)}` : ''}${mem.length > 1 ? `\n${mem.length} 張採購單照預交日期早的先扣。` : ''}`)) return;
       b.disabled = true; let rem = amt; const ops = []; const L0 = uid('pl');
@@ -226,11 +236,13 @@ export function packPage(view, opt = {}) {
     if (a === 'add') {
       const inp = card.querySelector('[data-n]'); const v = num(inp.value);
       if (!(v > 0)) { toast('先填這次包好的數量'); inp.focus(); return; }
+      if (needPrint([o])) return;
       if (need > 0 && v > left && !window.confirm(overMsg(need, got, v, u))) return;
       const L0 = uid('pl'); const out = withLog(o, v, who, L0); b.disabled = true;
       return saveOps([{ col: 'packs', id: o.id, data: noId(out) }, ...linkOps([o.id], L0)], out.steps.done && !isDone(o) ? `已登記 ${fmtQ(v)} ${u}，這筆包完了` : `已登記 ${fmtQ(v)} ${u}`);
     }
     if (a === 'done') {
+      if (needPrint([o])) return;
       if (!window.confirm(left > 0 ? `「${pname(o)}」還剩 ${fmtQ(left)} ${u}，都包完了嗎？\n會登記一筆 ${fmtQ(left)} ${u}，並算完成。` : `「${pname(o)}」算完成嗎？`)) return;
       const L0 = uid('pl'); const out = left > 0 ? withLog(o, left, who, L0) : { ...o, steps: { ...(o.steps || {}) } };
       out.steps = { ...out.steps, pack: true, done: true, doneAt: today(), doneTime: nowIso() };
