@@ -534,3 +534,8 @@ body.pad .card { border: 1px solid var(--line); }
   .padhd { flex-wrap: wrap; gap: 6px 8px; padding-left: 10px; padding-right: 10px; } .padlogo { font-size: 15px; white-space: nowrap; }
   .padtabs { flex-wrap: wrap; gap: 6px; min-width: 0; } .padtabs a { min-height: 40px; padding: 0 10px; font-size: 15px; white-space: nowrap; gap: 4px; }
 }
+
+/* App 出貨單：每一項下面的「盤點後庫存」（填這張單扣完以後實際點到的數量） */
+.lnr.lncnt { grid-template-columns: 1fr minmax(0, 46%); align-items: center; margin-top: 6px; padding-top: 6px; border-top: 1px dashed var(--line); }
+.lnr.lncnt label { font-size: 13px; } .lnr.lncnt small { font-size: 13px; color: var(--text); font-variant-numeric: tabular-nums; }
+.lnr.lncnt input::placeholder { font-size: 13px; }

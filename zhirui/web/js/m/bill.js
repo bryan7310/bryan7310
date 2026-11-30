@@ -3,7 +3,7 @@
 import { esc, fmt, fmtQ, fp4, today, uid, ls, slash, matchQ } from '../core/util.js';
 import { api } from '../core/api.js';
 import { store } from '../core/store.js';
-import { calc, totals, lineAmt, nextNo, defWh, cdisp, cname, gname, lastSale, unitPrice, costOf } from '../core/calc.js';
+import { calc, totals, lineAmt, nextNo, defWh, cdisp, cname, gname, lastSale, unitPrice, costOf, qtyAt, bqty, TYPES } from '../core/calc.js';
 import { shipDoc, ruyangTpl, fengminTpl } from '../modules/ship.js';
 import { scanQR } from '../core/qr.js';
 import { search, findByCode, pickCustomer } from './stock.js';
@@ -87,6 +87,8 @@ export function billPage(view, sub, arg) {
     const i = +ev.target.closest('[data-i]')?.dataset.i; const l = e.lines[i]; if (!l) return;
     if (ev.target.dataset.f === 'qty') l.qty = ev.target.value;
     if (ev.target.dataset.f === 'price') { l.price = ev.target.value; l.ap = false; }
+    if (ev.target.dataset.f === 'cnt') { l.cnt = ev.target.value; keep(); return; }
+    if (ev.target.dataset.f === 'qty') lines.querySelectorAll('[data-cnth]').forEach(x => { x.textContent = cntHint(x.dataset.cnth); });
     keep(); const a = lines.querySelector(`[data-i="${i}"] .amt`); if (a) a.textContent = fmt(lineAmt({ qty: l.qty, price: l.price }));
     drawTot(view);
   });
@@ -102,10 +104,41 @@ export function billPage(view, sub, arg) {
   helperState(view);
   if (sub === 'drafts' && drafts.length) draftList(redraw);
 }
+// ---- 盤點後庫存（跟電腦版銷貨單的「調整即時庫存」同一套）：填這張單扣完以後實際點到的數量，送出後庫存就改成那個數字 ----
+const numOf = v => parseFloat(String(v ?? '').replace(/,/g, ''));
+/** 這張單送出以後，系統算出來這個商品在預設倉庫應該剩多少 */
+function cntExpect(gid) {
+  const g = store.get('goods', gid); const wid = defWh()?.id; if (!g || !wid) return null;
+  let v = qtyAt(gid, wid); for (const l of load().lines) if (l.gid === gid) v -= bqty(l, g);
+  return +v.toPrecision(12);
+}
+const cntHint = gid => { const v = cntExpect(gid); return v == null ? '' : `扣完應剩 ${fmtQ(v)}`; };
+/** 送出後：填了盤點後庫存的商品，庫存改成那個數字（差異開其他入庫／出庫單，記盤點日）。回傳提示文字 */
+async function applyCounts(lines, doc, id) {
+  const cnt = new Map(); for (const l of lines) { if (!l.gid || String(l.cnt ?? '').trim() === '') continue; const v = numOf(l.cnt); if (!isNaN(v)) cnt.set(l.gid, v); }
+  if (!cnt.size) return '';
+  const wid = doc.wid || defWh()?.id; const d = today(); const ins = [], outs = [], ops = [], txt = [];
+  for (const [gid, v] of cnt) {
+    const g0 = store.get('goods', gid); if (!g0) continue; const diff = Math.round((v - qtyAt(gid, wid)) * 1000) / 1000;
+    if (diff > 0) ins.push({ gid, qty: diff, price: 0 }); else if (diff < 0) outs.push({ gid, qty: -diff, price: 0 });
+    const { id: _i, _by, ...r } = g0; ops.push({ col: 'goods', id: gid, data: { ...r, cntAt: d, updatedAt: Date.now() } });
+    txt.push(`${g0.code || g0.name} → ${fmtQ(v)}${diff ? `（${diff > 0 ? '+' : ''}${fmtQ(diff)}）` : '（相符）'}`);
+  }
+  const made = []; const used = store.list('bills');
+  for (const [type, ll] of [['IN', ins], ['OUT', outs]]) {
+    if (!ll.length) continue; const no = nextNo(type, d, [...used, ...ops.filter(o => o.col === 'bills').map(o => o.data)]);
+    ops.push({ col: 'bills', id: uid('b'), data: { type, no, date: d, wid, lines: ll, ref: id, note: `盤點調整（銷貨單 ${doc.no}，手機）`, createdAt: Date.now(), updatedAt: Date.now(), createdBy: store.user.id } });
+    made.push(`${TYPES[type].name} ${no}`);
+  }
+  await store.batch(ops);
+  store.log(made.length ? '新增' : '修改', `${made.length ? made.join('、') + '｜' : ''}盤點調整（銷貨單 ${doc.no}，手機）：${txt.join('、')}`);
+  return `庫存已改成盤點數：${txt.join('、')}`;
+}
 function lineCard(l, i) {
   const g = store.get('goods', l.gid) || {}; const unit = l.u || g.unit || '';
   return `<div class="card ln" data-i="${i}"><div class="lnh"><div class="gm"><b>${esc(g.name || '（商品已刪除）')}</b><small>${esc(g.code || '')}${l.hint ? '・' + esc(l.hint) : ''}</small></div><button class="x" data-del="${i}" aria-label="刪除">×</button></div>
-    <div class="lnr"><label>數量<input data-f="qty" inputmode="decimal" value="${esc(l.qty)}" placeholder="0"></label><span class="u">${esc(unit)}</span><label>單價<input data-f="price" inputmode="decimal" value="${esc(l.price)}" placeholder="0"></label><span class="amt">${fmt(lineAmt({ qty: l.qty, price: l.price }))}</span></div></div>`;
+    <div class="lnr"><label>數量<input data-f="qty" inputmode="decimal" value="${esc(l.qty)}" placeholder="0"></label><span class="u">${esc(unit)}</span><label>單價<input data-f="price" inputmode="decimal" value="${esc(l.price)}" placeholder="0"></label><span class="amt">${fmt(lineAmt({ qty: l.qty, price: l.price }))}</span></div>
+    ${g.id ? `<div class="lnr lncnt"><label>盤點後庫存<small data-cnth="${esc(g.id)}">${esc(cntHint(g.id))}</small></label><input data-f="cnt" inputmode="decimal" value="${esc(l.cnt ?? '')}" placeholder="一樣就不用填" aria-label="盤點後庫存"></div>` : ''}</div>`;
 }
 function drawTot(view) {
   const e = load(); const box = view.querySelector('#tot'); if (!box) return;
@@ -123,6 +156,7 @@ function check(e) {
   if (!ls2.length) return '請至少加一項商品';
   if (ls2.some(l => !(+l.qty > 0))) return '每一項的數量都要大於 0';
   if (ls2.some(l => l.price !== '' && l.price != null && isNaN(+l.price))) return '單價要填數字';
+  if (ls2.some(l => String(l.cnt ?? '').trim() !== '' && isNaN(numOf(l.cnt)))) return '「盤點後庫存」要填數字（不改的留空白）';
   return '';
 }
 async function saveDraft(view) {
@@ -144,10 +178,11 @@ async function submit(view, print) {
   try { await store.save('bills', id, doc); }
   catch (err2) { toast('送出失敗：' + err2.message); view.querySelectorAll('.acts button, #saveprint').forEach(b => b.disabled = false); return; }
   store.log('新增', `銷貨單 ${no}｜${cname(doc.cid)}｜${fmt(totals(doc).total)} 元（手機）`);
+  let cntMsg = ''; try { cntMsg = await applyCounts(e.lines, doc, id); } catch (e4) { cntMsg = '但是庫存沒有改成功：' + (e4.message || e4) + '（請到「查商品」盤點）'; }
   if (e.draftId && store.get('drafts', e.draftId)) await store.remove('drafts', e.draftId).catch(() => {});
   lastSent = { billId: id, no, jobId: '', fmt: e.fmt };
   if (print) lastSent.jobId = await queuePrint({ ...doc, id }, e.fmt).catch(err3 => { toast('排入列印失敗：' + err3.message); return ''; });
-  cur = blank(); keep(); toast(`銷貨單 ${no} 已送出${print ? '，已排入列印' : ''}`); billPage(view); window.scrollTo(0, 0);
+  cur = blank(); keep(); toast(`銷貨單 ${no} 已送出${print ? '，已排入列印' : ''}${cntMsg ? '。' + cntMsg : ''}`); billPage(view); window.scrollTo(0, 0);
 }
 /** 出貨單交給主機的列印小幫手印中一刀（格式、位置用平台設定；印表機名稱在設定 mprint） */
 export async function queuePrint(b, f) {
