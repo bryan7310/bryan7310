@@ -235,7 +235,8 @@ export const customers = all => store.list('contacts').filter(c => c.kind === 'C
 export const suppliers = all => store.list('contacts').filter(c => c.kind === 'S' && (all || !c.inactive)).sort((a, b) => String(a.code || a.name).localeCompare(String(b.code || b.name)));
 export const defWh = () => { const id = store.setting('prefs').defaultWh; const ws = store.list('warehouses'); return ws.find(w => w.id === id) || ws[0] || null; };
 
-// ---------- 每件成本：最接近日期的進貨單 → 採購單 → 查價牌價 → 手動 ----------
+// ---------- 每件成本：商品的手動成本（2026-11-30 使用者定：手動優先於進貨單）→ 最接近日期的進貨單 → 採購單 → 配方／加工成本 → 查價牌價 ----------
+//   例外：手動成本跟自動算的差 3 倍以上（多半是手動填的是每 KG、商品單位卻是 PCS），照自動算的，來源欄會註明
 /** 配方成本（每 1 個成品基本單位）：自備零件成本 × 數量加總 ＋ 工錢；客供件不算 */
 let bomDepth = 0;
 export function bomCost(g, date, purIdx, gm, poIdx) {
@@ -252,6 +253,15 @@ export function bomCost(g, date, purIdx, gm, poIdx) {
   return r;
 }
 function costG(g, gid, cls, f, date, purIdx, poIdx, sane, gm) {
+  // 手動成本：預設是每 1 個商品單位；costUnit 有填（例如商品是 PCS、卻論 KG 賣）就是每 1 個 costUnit
+  let m = null; if (g && +g.cost > 0) { const [bc, bf] = unitFactor(g.costUnit || g.unit || ''); if (bc === cls) m = { c: (+g.cost) / bf * f, src: `商品成本（手動${g.costUnit ? '，每 ' + g.costUnit : ''}）`, manual: true }; }
+  const a = costAuto(g, gid, cls, f, date, purIdx, poIdx, sane, gm);
+  if (!m || !a) return m || a;
+  const p4 = v => +(+v).toPrecision(4);
+  if (Math.max(m.c, a.c) / Math.min(m.c, a.c) >= 3) return { ...a, src: `${a.src}（手動成本 ${p4(m.c)} 差太多，沒有採用）` };
+  return Math.abs(m.c - a.c) < 1e-9 ? m : { ...m, src: `${m.src}；自動算的是 ${p4(a.c)}：${a.src}` };
+}
+function costAuto(g, gid, cls, f, date, purIdx, poIdx, sane, gm) {
   const d = dayN(date);
   const pick = (li, lab) => {
     if (!li || !li.length) return null;
@@ -269,8 +279,6 @@ function costG(g, gid, cls, f, date, purIdx, poIdx, sane, gm) {
   // 加工品（黑身／白皮＋熱處理＋電鍍）：成品自己沒有進貨單時，用原料＋加工費每 KG 乘單重
   if (g && gm) { const pr = procCost(g, cls, f, date, d, purIdx, gm, goodsWt, sane); if (pr) return pr; }
   if (g && cls === 'p') { const pc = platCost(g); if (pc && sane(pc.per * f, 0.01, 5)) return { c: pc.per * f, src: pc.src }; }
-  // 手動成本：預設是每 1 個商品單位；costUnit 有填（例如商品是 PCS、卻論 KG 賣）就是每 1 個 costUnit
-  if (g && +g.cost > 0) { const [bc, bf] = unitFactor(g.costUnit || g.unit || ''); if (bc === cls) return { c: (+g.cost) / bf * f, src: `商品成本（手動${g.costUnit ? '，每 ' + g.costUnit : ''}）`, manual: true }; }
   return null;
 }
 /** loose：不拿單價或牌價檢查合理性（商品資料上看「目前成本」用，進貨單一律優先） */
