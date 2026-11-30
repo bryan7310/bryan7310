@@ -68,17 +68,26 @@ export function importPacks() {
   let rows = [];
   modal({
     title: '匯入包裝螺絲排程（Excel）', width: 980,
-    body: `<div class="f"><label for="pkiFile">選 Excel 檔（.xlsx／.xls／.csv）</label><input type="file" id="pkiFile" accept=".xlsx,.xls,.csv"></div>
+    body: `<div style="display:grid;grid-template-columns:1fr 200px;gap:10px"><div class="f"><label for="pkiCust">① 客戶（選了就整份都算這個客戶；不選就看檔案裡的客戶欄）</label><div class="combo"><input id="pkiCust" placeholder="打字找客戶，例如 豐餘" autocomplete="off"></div><div class="od-vs" id="pkiChips" style="margin-top:6px"></div></div>
+        <div class="f"><label for="pkiDue">② 預交日期（檔案沒有這一欄時用）</label><input type="date" id="pkiDue"></div></div>
+      <div class="f" style="margin-top:10px"><label for="pkiFile">③ 選 Excel 檔（.xlsx／.xls／.csv）</label><input type="file" id="pkiFile" accept=".xlsx,.xls,.csv"></div>
       <p class="muted small" style="margin:6px 0 0">表頭要有：<b>數量</b>，以及<b>料號</b>（也可以是客料號）或<b>品名</b>；預交日期、客戶、單位、備註、採購單號可有可無，欄位順序不限。客戶給的未交貨報表（採購文件、物料、短文、仍待交貨數量）也可以直接匯。 <button type="button" class="link" id="pkiTpl">下載範本</button></p>
-      <div class="grid2" style="display:grid;grid-template-columns:200px 1fr;gap:10px;margin-top:10px"><div class="f"><label for="pkiDue">預交日期（檔案沒有這一欄時用這個）</label><input type="date" id="pkiDue"></div>
-        <div class="f"><label for="pkiCust">客戶（檔案沒有客戶欄時用這個）</label><div class="combo"><input id="pkiCust" placeholder="打字找客戶，例如 豐餘" autocomplete="off"></div></div></div>
       <div id="pkiBody" style="margin-top:10px"></div>`,
     footer: '<span class="muted small" id="pkiSum"></span><span class="sp"></span><button class="btn" data-close>取消</button><button class="btn pri" id="pkiGo" disabled>匯入</button>',
     onOpen: (el, close) => {
       const $ = q => el.querySelector(q); const body = $('#pkiBody'); let defCid = '', defCtxt = '', parse = null;
-      combo($('#pkiCust'), { items: () => customers().map(c => ({ id: c.id, label: c.short || c.name, sub: c.name, text: [c.code, c.name, c.short, ...(c.aliases || [])].join(' ') })), allowFree: true, onPick: it => { defCid = it.id; defCtxt = $('#pkiCust').value; parse && parse(); } });
-      $('#pkiCust').addEventListener('change', () => { if ($('#pkiCust').value.trim() !== defCtxt.trim()) { defCid = ''; defCtxt = $('#pkiCust').value; } parse && parse(); });
+      combo($('#pkiCust'), { items: () => customers().map(c => ({ id: c.id, label: c.short || c.name, sub: c.name, text: [c.code, c.name, c.short, ...(c.aliases || [])].join(' ') })), allowFree: true, onPick: it => { defCid = it.id; defCtxt = $('#pkiCust').value; chips(); parse && parse(); } });
+      $('#pkiCust').addEventListener('change', () => { if ($('#pkiCust').value.trim() !== defCtxt.trim()) { defCid = ''; defCtxt = $('#pkiCust').value; chips(); } parse && parse(); });
       $('#pkiDue').addEventListener('change', () => parse && parse());
+      // 常用客戶快選：排程裡出現過的客戶（多的排前面），加上豐餘
+      const chips = () => {
+        const cnt = {}; for (const o of store.list('packs')) if (o.cid && store.get('contacts', o.cid)) cnt[o.cid] = (cnt[o.cid] || 0) + 1;
+        for (const c of customers()) if (/豐餘/.test(c.name) && !cnt[c.id]) cnt[c.id] = 0;
+        const ids = Object.keys(cnt).sort((a, b) => cnt[b] - cnt[a]).slice(0, 8);
+        $('#pkiChips').innerHTML = ids.map(id => `<button type="button" class="od-v${id === defCid ? ' on' : ''}" data-cc="${esc(id)}">${esc(cshort(id))}</button>`).join('') + (defCid ? '<button type="button" class="od-v" data-cc="">不指定</button>' : '');
+        $('#pkiChips').querySelectorAll('[data-cc]').forEach(b => b.onclick = () => { defCid = b.dataset.cc; defCtxt = defCid ? cshort(defCid) : ''; $('#pkiCust').value = defCtxt; chips(); parse && parse(); });
+      };
+      chips();
       $('#pkiTpl').onclick = () => packTemplateXlsx().catch(e => toast('範本產生失敗：' + e.message));
       const draw = () => {
         body.innerHTML = rows.length ? `<div class="tw" style="max-height:52vh;overflow:auto"><table><thead><tr><th style="width:34px"></th><th>預交日期</th><th>客戶</th><th>商品</th><th class="n">數量</th><th>備註</th><th>狀態</th></tr></thead><tbody>${rows.map((r, i) => `<tr${r.err ? ' class="muted"' : ''}>
@@ -110,8 +119,8 @@ export function importPacks() {
           for (const r of aoa.slice(hi + 1)) {
             const code = String(cell(r, 'code') ?? '').trim(), name = String(cell(r, 'name') ?? '').trim(); if (!code && !name && !num(cell(r, 'qty'))) continue;
             let cust = String(cell(r, 'cust') ?? '').trim(); if (cust) lastCust = cust; else cust = col.cust !== undefined ? lastCust : '';   // 客戶欄合併儲存格：空白沿用上一列
-            if (col.cust === undefined) cust = dCust;
-            const g = GI.get(N(code)) || GI.get(N(name)) || null; const c = col.cust === undefined && defCid ? store.get('contacts', defCid) : cust ? findCust(cust) : null;
+            if (col.cust === undefined || defCid) cust = dCust;
+            const g = GI.get(N(code)) || GI.get(N(name)) || null; const c = defCid ? store.get('contacts', defCid) : cust ? findCust(cust) : null;
             const due = (col.due !== undefined && toDate(cell(r, 'due'))) || dDue, qty = num(cell(r, 'qty')); const po = String(cell(r, 'po') ?? '').trim();
             const o = { due, qty, unit: String(cell(r, 'unit') ?? '').trim() || g?.unit || '', note: [po ? '採購單 ' + po : '', String(cell(r, 'note') ?? '').trim()].filter(Boolean).join('｜'), g, key: k++, prod: name || code, cid: c?.id || '', cust: c ? c.name : cust, on: true };
             o.err = !(code || name) ? '沒有料號和品名' : !(qty > 0) ? '數量不對' : !due ? (col.due === undefined ? '請先在上面填預交日期' : '預交日期看不懂') : '';
