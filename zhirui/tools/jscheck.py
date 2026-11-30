@@ -17,9 +17,10 @@ PORT = 8093
 
 def main():
     files = sorted(str(p.relative_to(ROOT / 'web')).replace(os.sep, '/') for p in (ROOT / 'web' / 'js').rglob('*.js'))
-    data = T.make_data(ROOT / 'data' / 'zhirui.db'); srv = T.start_server(data, PORT)
+    data = T.make_data(ROOT / 'data' / 'zhirui.db'); srv = None
     base = f'http://127.0.0.1:{PORT}'; bad = []
     try:
+        srv = T.start_server(data, PORT)
         with sync_playwright() as p:
             br = p.chromium.launch(channel='msedge')
             for name, url, ready in (('電腦版', '/#home', '#view, .head'), ('App', '/m/#home', '#view, nav')):
@@ -36,7 +37,7 @@ def main():
                     bad += [tuple(x) for x in res]
                 ctx.close()
     finally:
-        srv.terminate()
+        T.cleanup(srv, data)   # 關測試主機、刪掉暫存資料（約 50MB），失敗也會刪
     if bad:
         print('JS 檢查失敗 %d 項：' % len(bad))
         for f, e in bad: print('  ✗ %s　%s' % (f, e))

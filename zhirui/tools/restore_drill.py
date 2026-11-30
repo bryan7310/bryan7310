@@ -6,7 +6,7 @@
 只讀正式資料（唯讀開啟）、只讀備份檔；還原出來的東西放在暫存資料夾，跑完就刪。不碰正式主機。
 結果寫到 test_reports/備份還原演練_<日期>.md，有問題時結束碼是 1。
 """
-import sys, os, json, sqlite3, zipfile, tempfile, shutil, time, datetime, http.client
+import sys, os, json, sqlite3, zipfile, tempfile, time, datetime, http.client
 from pathlib import Path
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import e2e_test as T
@@ -47,7 +47,7 @@ def main():
     ok('最新備份在 36 小時內', age_h < 36, '%.1f 小時前' % age_h)
 
     work = Path(tempfile.mkdtemp(prefix='zr_restore_'))
-    srv = None; data = None
+    srv = None; data = None; con = None
     try:
         try:
             zipfile.ZipFile(zpath).close()
@@ -111,10 +111,10 @@ def main():
         s, t, _ = req('GET', '/', cookie=ck)
         ok('網頁打得開', s == 200 and '<html' in t.lower(), s)
     finally:
-        if srv: srv.terminate(); time.sleep(1)
+        if con: con.close()   # 檢查到一半出錯時還開著，不關的話 work 刪不掉
         live.close()
-        for d in (work, data):
-            if d: shutil.rmtree(d, ignore_errors=True)
+        T.cleanup(srv, data)
+        T.remove_data(work)
     return report(zpath, lines)
 
 

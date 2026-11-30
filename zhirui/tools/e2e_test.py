@@ -28,11 +28,56 @@ DANGER = ('寄', '送出', '傳真', '發送', '刪除', '作廢', '重新啟動
 NEW_BTN = ('新增', '開單', '新單', '建立')
 
 # ---------- 測試資料與測試主機 ----------
+def stop_server(p):
+    """關掉測試主機並等它真的結束（Windows 上沒結束的話，資料庫檔案會被占用、刪不掉）"""
+    if not p or p.poll() is not None: return
+    p.terminate()
+    try: p.wait(10)
+    except subprocess.TimeoutExpired:
+        p.kill()
+        try: p.wait(10)
+        except subprocess.TimeoutExpired: print('注意：測試主機關不掉，PID', p.pid, file=sys.stderr, flush=True)
+
+def remove_data(data):
+    """刪掉測試用的暫存資料夾；檔案剛放開時可能還刪不掉，最多試 10 次（約 5 秒）。刪不掉會印出位置"""
+    if not data: return True
+    err = None
+    for i in range(10):
+        try: shutil.rmtree(data); return True
+        except FileNotFoundError:
+            if not Path(data).exists(): return True
+        except OSError as e: err = e
+        if i < 9: time.sleep(0.5)
+    print(f'注意：暫存資料夾刪不掉，請手動刪除：{data}（{err}）', file=sys.stderr, flush=True)
+    return False
+
+def cleanup(srv, data, keep=False):
+    """測試結束一定要呼叫（放在 finally）：先關測試主機，再刪暫存資料"""
+    try: stop_server(srv)
+    finally:
+        if not keep: remove_data(data)
+
 def make_data(src_db: Path) -> Path:
     tmp = Path(tempfile.mkdtemp(prefix='zr_e2e_'))
-    src = sqlite3.connect(f'file:{src_db.as_posix()}?mode=ro', uri=True)
-    dst = sqlite3.connect(tmp / 'zhirui.db')
-    src.backup(dst); src.close()
+    try: return _fill_data(tmp, src_db)
+    except BaseException:   # 做到一半失敗或按 Ctrl+C：呼叫的人還拿不到路徑，在這裡刪
+        remove_data(tmp); raise
+
+def _fill_data(tmp: Path, src_db: Path) -> Path:
+    src = dst = None
+    try:
+        src = sqlite3.connect(f'file:{src_db.as_posix()}?mode=ro', uri=True)
+        dst = sqlite3.connect(tmp / 'zhirui.db')
+        src.backup(dst)
+        _setup_db(tmp, dst)
+        dst.commit()
+    finally:   # 出錯也要關，不然檔案被占用、資料夾刪不掉
+        if dst: dst.close()
+        if src: src.close()
+    (tmp / 'mailbox').mkdir(); (tmp / 'files').mkdir()
+    return tmp
+
+def _setup_db(tmp: Path, dst):
     salt = secrets.token_hex(16)
     hsh = hashlib.pbkdf2_hmac('sha256', TEST_PW.encode(), bytes.fromhex(salt), 120000).hex()
     dst.execute('DELETE FROM users WHERE login=?', (TEST_LOGIN,))
@@ -46,25 +91,29 @@ def make_data(src_db: Path) -> Path:
     dst.execute("INSERT OR REPLACE INTO docs(col,id,data,ver,ts,deleted) VALUES('settings','backup_state',?,?,?,0)",
                 (json.dumps({'last': now, 'file': '', 'err': None}), ver + 1, now))
     dst.execute("INSERT OR REPLACE INTO docs(col,id,data,ver,ts,deleted) VALUES('settings','weekly',?,?,?,0)", (json.dumps({'on': False, 'dow': 5, 'time': '15:00'}), ver + 2, now))
-    dst.commit(); dst.close()
-    (tmp / 'mailbox').mkdir(); (tmp / 'files').mkdir()
-    return tmp
 
 def start_server(data: Path, port: int):
     env = dict(os.environ)
     mock = data / 'mock.json'; mock.write_text('{}', encoding='utf-8')
     for k in ('ZR_OCR_MOCK', 'ZR_DOC_MOCK', 'ZR_ORDER_MOCK'): env[k] = str(mock)
     env['ZR_FAX_IN'] = str(data / 'faxin'); (data / 'faxin').mkdir(exist_ok=True)
-    log = open(data / 'server.log', 'w', encoding='utf-8')
-    p = subprocess.Popen([PY, str(ROOT / 'server' / 'app.py'), '--port', str(port), '--host', '127.0.0.1', '--data', str(data)],
-                         cwd=str(ROOT), env=env, stdout=log, stderr=subprocess.STDOUT)
-    for _ in range(120):
-        try:
-            socket.create_connection(('127.0.0.1', port), 0.5).close(); return p
-        except OSError:
-            if p.poll() is not None: raise RuntimeError('測試主機啟動失敗，請看 ' + str(data / 'server.log'))
-            time.sleep(0.5)
-    raise RuntimeError('測試主機 60 秒內沒有啟動')
+    logf = data / 'server.log'
+    with open(logf, 'w', encoding='utf-8') as log:   # 子程序有自己的一份，這邊開完就關，不然 server.log 刪不掉
+        p = subprocess.Popen([PY, str(ROOT / 'server' / 'app.py'), '--port', str(port), '--host', '127.0.0.1', '--data', str(data)],
+                             cwd=str(ROOT), env=env, stdout=log, stderr=subprocess.STDOUT)
+    def tail():   # 暫存資料夾會刪掉，錯誤訊息直接帶 log 最後幾行
+        try: return '\n' + logf.read_text(encoding='utf-8', errors='replace')[-2000:]
+        except OSError: return ''
+    try:
+        for _ in range(120):
+            try:
+                socket.create_connection(('127.0.0.1', port), 0.5).close(); return p
+            except OSError:
+                if p.poll() is not None: raise RuntimeError('測試主機啟動失敗：' + tail())
+                time.sleep(0.5)
+        raise RuntimeError('測試主機 60 秒內沒有啟動：' + tail())
+    except BaseException:   # 沒啟動成功：呼叫的人拿不到 p，在這裡關掉
+        stop_server(p); raise
 
 # ---------- 紀錄 ----------
 class Rec:
@@ -271,8 +320,7 @@ def main():
         print(f'\n完成：{len(rec.rows)} 項，失敗 {len(bad)}。報告：{out / "index.html"}')
         return 1 if bad else 0
     finally:
-        if srv: srv.terminate(); srv.wait(10)
-        if not a.keep: shutil.rmtree(data, ignore_errors=True)
+        cleanup(srv, data, a.keep)
 
 if __name__ == '__main__':
     sys.exit(main())
