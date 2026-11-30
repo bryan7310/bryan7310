@@ -268,7 +268,7 @@ function lineRow(l, i) {
   return `<tr data-i="${i}"><td class="c-no">${no}</td><td class="c-g"><div class="combo"><input data-f="gid" value="${esc(g ? goodsLabel(g, edit.type) : l.n || '')}" placeholder="打料號、品名、客料號搜尋"></div>${have != null ? `<div class="have ${(T.stock === -1 || T.transfer) && bqty(l, g) > have ? 'bad' : ''}">${esc(wname(edit.wid))}庫存 ${fmtQ(have)} ${esc(g?.unit || '')}</div>` : ''}<div class="have" id="lcv-${i}">${convHtml(l, g)}</div>${l._lp ? `<div class="lp">${esc(l._lp)}</div>` : ''}${edit.type === 'PRC' && g ? prcStockHtml(l, g, i, C) : ''}${edit.type === 'PRC' && g && +l.qty && !prcIsKg(l) && prcKg(l, g) ? `<div class="have">約 ${esc(kgText({ kg: prcKg(l, g), miss: 0 }))}（電鍍按重量計價的話，單位選 KG、數量填重量）</div>` : ''}${g ? `<div class="glinks"><a href="#" data-spec="${i}">規格・圖面${g.dwg ? '（附客戶圖）' : ''}</a><a href="#" data-gedit="${i}">修改商品</a>${edit.cid ? `<a href="#" data-ghist="${i}" title="這個${T.party === 'S' ? '廠商' : '客戶'}、這個商品的歷史交易">歷史明細</a>` : ''}</div>` : ''}</td>
     <td class="c-q"><input data-f="qty" class="num" inputmode="decimal" value="${esc(l.qty)}"></td>
     <td class="c-u">${g ? `<select data-f="unit">${units.map(([v, lb]) => `<option value="${v}" ${(l.unit === 'a' ? 'a' : l.u || g.unit || 'PCS') === v ? 'selected' : ''}>${esc(lb)}</option>`).join('')}</select>` : `<input data-f="nu" value="${esc(l.unit || '')}" placeholder="單位">`}</td>
-    ${edit._cnt ? `<td class="c-k">${g ? `<input data-f="cnt" class="num" inputmode="decimal" value="${esc(l.cnt ?? '')}" placeholder="不動" title="出貨後實際點到的數量（${esc(g.unit || 'PCS')}）；儲存後庫存就是這個數字">` : ''}</td>` : ''}
+    ${edit._cnt ? `<td class="c-k">${g ? `<input data-f="cnt" class="num" inputmode="decimal" value="${esc(l.cnt ?? '')}" placeholder="不動" title="這張單扣完以後，實際點到的數量（${esc(g.unit || 'PCS')}）；儲存後庫存就是這個數字"><div class="have" data-cnth="${esc(g.id)}">${esc(cntHint(g.id))}</div>` : ''}</td>` : ''}
     ${priced ? `<td class="c-p"><input data-f="price" class="num" inputmode="decimal" value="${esc(l.price)}">${(w => w ? `<div class="pwarn">${esc(w)}</div>` : '')(priceWarn(l, g))}</td><td class="n c-s" id="ls-${i}">${fmt(lineAmt(l))}</td>` : ''}
     <td class="c-m"><input data-f="memo" value="${esc(l.memo || '')}" placeholder="${edit.type === 'SALE' || edit.type === 'SALE_RET' ? '例如採購單號' : ''}"></td>
     ${cost}${showWt ? `<td class="c-wt">${g && unitFactor(g.unit || 'PCS')[0] === 'p' ? `<input data-f="wt" class="num" inputmode="decimal" value="${esc(l.wt ?? '')}" placeholder="${(w => w ? fp4(w) : '')(goodsWt(g))}" title="每支幾公克">` : ''}</td>` : ''}${del}</tr>`;
@@ -494,6 +494,15 @@ function bindBill(el, close) {
   });
   updateTotals(el);
 }
+/** 這張單存檔以後，系統算出來這個商品在這個倉庫應該剩多少（目前庫存，加回這張單原本存過的，再算上現在畫面上的數量） */
+function cntExpect(gid) {
+  const C = calc(); const T = TYPES[edit.type]; const g = C.g[gid]; if (!g || !edit.wid) return null;
+  let v = qtyAt(gid, edit.wid); const orig = edit.id ? store.get('bills', edit.id) : null; const sg = T.stock || 0;
+  if (orig && orig.wid === edit.wid) for (const l of orig.lines || []) if (l.gid === gid) v -= sg * bqty(l, g);
+  for (const l of edit.lines) if (l.gid === gid && l.txt === undefined) v += sg * bqty(l, g);
+  return +v.toPrecision(12);
+}
+const cntHint = gid => { const v = cntExpect(gid); return v == null ? '' : `${TYPES[edit.type].stock > 0 ? '加完' : '扣完'}應剩 ${fmtQ(v)}`; };
 /** 明細表頭的「盤點後庫存」欄（按「調整即時庫存」才出現，排在單位後面） */
 function cntHead(el) {
   const tr = el.querySelector('#lines thead tr'); if (!tr) return; const th = tr.querySelector('.c-kh');
@@ -594,7 +603,7 @@ function bindLines(el) {
           onBlur: val => { if (!l.gid && TYPES[edit.type].doc) { l.n = val; } },
         });
       } else if (f === 'unit') inp.addEventListener('change', () => { const g = C.g[l.gid]; if (inp.value === 'a') { l.unit = 'a'; l.rate = +g.arate || 1; l.u = ''; } else { l.unit = ''; delete l.rate; l.u = inp.value === (g.unit || 'PCS') ? '' : inp.value; } redrawLines(el); });
-      else inp.addEventListener('input', () => { edit._dirty = true; l[f === 'nu' ? 'unit' : f] = inp.value; if (f === 'qty' || f === 'price') { delete l._lp; showWarn(tr, l); } updateTotals(el); });
+      else inp.addEventListener('input', () => { edit._dirty = true; l[f === 'nu' ? 'unit' : f] = inp.value; if (f === 'qty' || f === 'price') { delete l._lp; showWarn(tr, l); } if (f === 'qty' && edit._cnt) el.querySelectorAll('[data-cnth]').forEach(d => { d.textContent = cntHint(d.dataset.cnth); }); updateTotals(el); });
     });
     tr.querySelector('[data-spec]')?.addEventListener('click', ev => { ev.preventDefault(); const g = calc().g[l.gid]; if (g) specView(g); });
     tr.querySelector('[data-gedit]')?.addEventListener('click', ev => { ev.preventDefault(); const g = store.get('goods', l.gid); if (g) openMaster('goods', g, null, (id, info) => { if (info?.created) { l.gid = id; edit._dirty = true; } redrawLines(el); }, null, { fromBill: true }); });
