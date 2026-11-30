@@ -6,7 +6,7 @@ import { store } from '../core/store.js';
 import { calc, cshort } from '../core/calc.js';
 import { addStaffLabel } from './staff.js';
 import { adjustStock } from './stock.js';
-import { packBom, packInfo, fyLabelData, packPo } from '../core/packbom.js';
+import { packBom, packInfo, fyLabelData, packPo, fyIds, fyOnly, fyBad, fySent, lidSum, labelSync, undoPlan, undoText } from '../core/packbom.js';
 import { uid } from '../core/util.js';
 import { fyDoc, fyCount, rotatedDoc } from '../core/fylabel.js';
 import { curPrinter } from './label.js';
@@ -30,8 +30,8 @@ export const packedQty = o => (o.logs || []).reduce((a, l) => a + num(l.qty), 0)
 export const logTime = l => { const d = new Date(l.at); return isNaN(d) ? esc(l.date || '') : `${d.getMonth() + 1}/${d.getDate()} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
 const nowIso = () => new Date().toISOString();
 /** 加一筆登記；累計到排程數量就算完成 */
-export function withLog(o, qty, who) {
-  const logs = [...(o.logs || []), { qty: +(+qty).toPrecision(10), at: nowIso(), date: today(), by: who || '' }];
+export function withLog(o, qty, who, id) {
+  const logs = [...(o.logs || []), { id: id || uid('pl'), qty: +(+qty).toPrecision(10), at: nowIso(), date: today(), by: who || '' }];
   const steps = { ...(o.steps || {}), pack: true }; const need = num(o.qty);
   if (need > 0 && logs.reduce((a, l) => a + num(l.qty), 0) >= need) { steps.done = true; steps.doneAt = today(); steps.doneTime = nowIso(); }
   return { ...o, logs, steps };
@@ -68,7 +68,7 @@ function listHtml(list) {
         ${o.gid && !st.done ? packBox(packInfo(o), u, 1) : ''}</div>
       <div class="pkprog"><div class="pkbarr"><i style="width:${pct}%"></i></div>
         <div class="pkpt"><span>已包 <b>${fmtQ(got)}</b>${need ? `／${fmtQ(need)}` : ''} ${u}${todayQ ? `（今天 ${fmtQ(todayQ)}）` : ''}</span>${st.done ? '' : `<span>還剩 <b>${fmtQ(left)}</b></span>`}${logs.length ? `<button type="button" class="link" data-a="logs">${ui.open.has(o.id) ? '收起紀錄' : `紀錄 ${logs.length} 筆`}</button>` : ''}</div>
-        ${ui.open.has(o.id) && logs.length ? `<div class="pklogs">${logs.map((l, i) => `<div><span>${logTime(l)}</span><b>${fmtQ(num(l.qty))} ${u}</b><span class="muted">${esc(l.by || '')}</span><button type="button" class="link" data-a="dellog" data-li="${i}" aria-label="刪除這筆紀錄">×</button></div>`).join('')}</div>` : ''}</div>
+        ${ui.open.has(o.id) && logs.length ? `<div class="pklogs">${logRows(o, u)}</div>` : ''}</div>
       ${st.done ? '' : `<div class="pkadd"><input data-n inputmode="decimal" enterkeyhint="done" placeholder="這次包好幾${u || '個'}" aria-label="這次包好的數量"><button type="button" class="pkb go" data-a="add">登記</button></div>`}
       <div class="pkact">${st.done ? '<button type="button" class="pkb" data-a="undo">取消完成</button>' : `<button type="button" class="pkb" data-a="done">剩下的全部完成</button>`}${o.gid ? '<button type="button" class="pkb" data-a="lbl">🏷 印標籤</button>' : ''}${o.gid && isFy(o) ? fyBtn([o.id]) : ''}</div></div>`;
   };
@@ -83,6 +83,23 @@ function listHtml(list) {
   }).join('') || `<div class="card ph"><b>${ui.q.trim() ? '找不到符合的排程' : ui.tab === 'active' ? '目前沒有要包裝的排程' : '還沒有完成的排程'}</b><span class="muted">排程在電腦版「包裝螺絲」新增。</span></div>`;
 }
 
+/** 登記紀錄一列一筆：時間、數量、誰登記的；可以改數量、刪除（對應的豐餘標籤跟著動） */
+const logRows = (o, u, extra) => (o.logs || []).map((l, i) => `<div><span>${logTime(l)}</span><b>${fmtQ(num(l.qty))} ${u}</b><span class="muted">${esc([l.by, extra].filter(Boolean).join('・'))}</span><button type="button" class="link ed" data-a="edlog" data-mid="${esc(o.id)}" data-li="${i}" aria-label="修改這筆紀錄的數量">改</button><button type="button" class="link" data-a="dellog" data-mid="${esc(o.id)}" data-li="${i}" aria-label="刪除這筆紀錄">×</button></div>`).join('');
+const noId = ({ id, ...r }) => r;
+const pad2 = n => String(n).padStart(2, '0');
+/** 超過訂單量的警告文字 */
+const overMsg = (need, got, v, u) => `超過訂單量！\n訂單 ${fmtQ(need)} ${u}，已經登記 ${fmtQ(got)}，這次 ${fmtQ(v)} → 合計 ${fmtQ(+(got + v).toPrecision(10))}，多了 ${fmtQ(+(got + v - need).toPrecision(10))} ${u}。\n\n真的多包了才按「確定」。\n如果是重複登記，按「取消」，到下面的「紀錄」把多的那筆刪掉。`;
+/** 登記的時候：這幾筆排程已經送出去、還沒對到登記的豐餘標籤，記到這次登記上（之後刪除、修改這筆登記，標籤跟著動） */
+const linkOps = (ids, lid) => fySent(ids).filter(x => !x.lid && fyOnly(x, ids)).map(x => ({ col: 'labels', id: x.id, data: noId({ ...x, lid }) }));
+/** 改了登記紀錄以後，完成狀態照數量重算：夠了算完成，不夠就退回要包裝 */
+function fixDone(d) {
+  const need = num(d.qty), got = packedQty(d); const steps = { ...(d.steps || {}) };
+  if (need > 0 && got >= need) { if (!steps.done) { steps.done = true; steps.doneAt = today(); steps.doneTime = nowIso(); } steps.pack = true; }
+  else if (steps.done) { steps.done = false; delete steps.doneAt; delete steps.doneTime; }
+  return { ...d, steps };
+}
+/** 包裝排程送出去、還在佇列裡的豐餘標籤（全部） */
+const fyQueue = () => store.list('labels').filter(x => x.type === 'fy' && fyIds(x).length);
 /** 包裝資料那一塊：單重、一包幾支、幾包、尾數（都是預設值，點進去可以改），下面一顆「登記這次」。n：合併幾筆 */
 function packBox(P, u, n) {
   const pu = !u || /^pcs$/i.test(u) ? '支' : u; const has = P.pack > 0; const rest = +(P.left - P.total).toPrecision(10);
@@ -93,12 +110,12 @@ function packBox(P, u, n) {
 /** 同商品合併的那幾筆（給按鈕用）：key＝商品｜客戶 */
 const byDue = (a, b) => (a.due || '9').localeCompare(b.due || '9') || (a.date || '').localeCompare(b.date || '');
 const groupOf = k => store.list('packs').filter(o => !isDone(o) && o.gid && o.gid + '|' + (o.cid || o.cust || '') === k).sort(byDue);
-/** 這筆（或這幾筆）送到豐餘標籤了沒：labels 集合裡還有 packId／packIds 對得上的 */
-const fySent = ids => store.list('labels').filter(x => x.type === 'fy' && (ids.includes(x.packId) || (x.packIds || []).some(i => ids.includes(i))));
 const isFy = o => /豐餘/.test(cn(o) + (o.cust || '')) || (!o.cid && !o.cust && /^AH\d/i.test(String(g(o)?.spec || '')));   // 客戶是豐餘；或沒填客戶但客料號是豐餘的 AH 開頭
-const fyBtn = ids => { const L = fySent(ids); if (!L.length) return '<button type="button" class="pkb" data-a="fy">送到豐餘標籤</button>';
-  const pr = L.filter(x => x.printedAt).length;
-  return `<button type="button" class="pkb go" data-a="fyp">🖨 在這台印豐餘標籤（${fyCount(L)} 張）${pr === L.length ? '<small style="display:block;font-size:12px;font-weight:400">印過了，再印一次</small>' : ''}</button><button type="button" class="pkb" data-a="fy">再送一筆</button>`; };
+const fyBtn = ids => {
+  const L = fySent(ids); const send = `<button type="button" class="pkb" data-a="fy">${L.length ? '再送一筆' : '送到豐餘標籤'}</button>`; if (!L.length) return send;
+  const ok = L.filter(x => !fyBad(x)), un = ok.filter(x => !x.printedAt), bad = L.length - ok.length;
+  return `<button type="button" class="pkb go" data-a="fyq">🖨 豐餘標籤 ${L.length} 筆 ›<small style="display:block;font-size:12px;font-weight:400">${un.length ? `還沒印 ${fyCount(un)} 張` : ok.length ? `印過了 ${fyCount(ok)} 張` : ''}${bad ? `${ok.length ? '・' : ''}${bad} 筆資料不完整` : ''}</small></button>${send}`;
+};
 const groupVirt = mem => ({ ...mem[0], qty: String(mem.reduce((a, o) => a + num(o.qty), 0)), tail: mem[0].gtail, bags: mem[0].gbags, logs: mem.flatMap(o => o.logs || []) });   // 合計當成一筆來算（單重、一包幾支用第一筆的，尾數用合併後的）
 function groupCard(k, mem0, C) {
   const mem = mem0.slice().sort(byDue); const first = mem[0]; const po1 = packPo(mem.find(o => packPo(o)) || first); const V = groupVirt(mem); const u = esc(first.unit || '');
@@ -115,6 +132,7 @@ function groupCard(k, mem0, C) {
       <div class="pkqty">合計 <b>${fmtQ(need)}</b> ${u}<button type="button" class="pkstk ${left > 0 && sq < left ? 'bad' : ''}" data-a="stk" aria-label="調整庫存">庫存 ${fmtQ(sq)}${left > 0 && sq < left ? '（不夠）' : ''} ›</button></div>
       ${packBox(P, u, mem.length)}</div>
     <div class="pkmems">${mem.map(o => { const q = num(o.qty), gq = packedQty(o); const d2 = o.due ? daysLeft(o.due) : null; return `<div class="pkmem"><span class="pkm-d ${d2 !== null && d2 < 0 ? 'late' : ''}">${o.due ? esc(slash(o.due).slice(5)) : '—'}</span><span class="pkm-n">${esc(o.note || '')}</span><b>${fmtQ(q)}</b><small>${gq > 0 ? `已包 ${fmtQ(gq)}` : ''}</small><button type="button" class="pkchk sm" data-a="mdone" data-mid="${esc(o.id)}" aria-label="這一筆完成"><b>☐</b><small>完成</small></button></div>`; }).join('')}</div>
+    ${mem.some(o => (o.logs || []).length) ? `<div class="pkprog"><div class="pkpt"><span>已包 <b>${fmtQ(got)}</b>／${fmtQ(need)} ${u}</span><span>還剩 <b>${fmtQ(left)}</b></span><button type="button" class="link" data-a="glogs">${ui.open.has('g:' + k) ? '收起紀錄' : `紀錄 ${mem.reduce((a, o) => a + (o.logs || []).length, 0)} 筆`}</button></div>${ui.open.has('g:' + k) ? `<div class="pklogs">${mem.map(o => logRows(o, u, packPo(o) ? '採購單 ' + packPo(o) : '')).join('')}</div>` : ''}</div>` : ''}
     <div class="pkact"><button type="button" class="pkb" data-a="gdone">這 ${mem.length} 筆全部完成</button><button type="button" class="pkb" data-a="lbl">🏷 印標籤</button>${isFy(first) ? fyBtn(mem.map(o => o.id)) : ''}</div>
     ${isFy(first) ? `<div class="note" style="grid-column:1/-1;text-align:left;margin:0">送到豐餘標籤：${mem.length} 筆合成一筆，數量用這次要包的，採購單號用預交日期最早的${po1 ? `（${esc(po1)}）` : ''}。送出後可以直接在這台印，電腦版「標籤列印 › 豐餘標籤」也看得到。</div>` : ''}</div>`;
 }
@@ -131,12 +149,16 @@ export function packPage(view, opt = {}) {
       <input id="pkq" type="search" placeholder="打字找商品、客戶" value="${esc(ui.q)}" autocomplete="off" enterkeyhint="search" aria-label="搜尋排程">
       ${ui.tab === 'active' ? `<div class="chips seg pksort" style="margin:0" role="group" aria-label="排序"><button class="chip ${ui.sort === 'no' ? 'on' : ''}" data-s="no">照料號</button><button class="chip ${ui.sort === 'due' ? 'on' : ''}" data-s="due">照日期</button></div>` : ''}
       ${ui.tab === 'active' ? `<button type="button" class="chip ${ui.merge ? 'on' : ''}" id="pkmg" title="同一個客戶、同一個商品的排程合成一張卡">同商品合併：${ui.merge ? '開' : '關'}</button>` : ''}
+      ${fyQueue().length ? `<button type="button" class="chip" id="pkfq">豐餘標籤佇列 ${fyQueue().length}</button>` : ''}
       <span class="pksum">${late ? `<b class="late">逾期 ${late}</b>` : ''}${soon ? `<b>${SOON} 天內 ${soon}</b>` : ''}</span></div>
     ${custs.length > 1 || ui.cust ? `<div class="chips pkcust"><button class="chip ${ui.cust ? '' : 'on'}" data-c="">全部客戶 ${tl.length}</button>${custs.map(([c, n]) => `<button class="chip ${ui.cust === c ? 'on' : ''}" data-c="${esc(c)}">${esc(c)} ${n}</button>`).join('')}</div>` : ''}
     <div id="pkl" class="pklist">${listHtml(rows())}</div>`;
   window.scrollTo(0, y);
   const $ = q => view.querySelector(q); const redraw = () => packPage(view);
   view.querySelectorAll('[data-t]').forEach(b => b.onclick = () => { ui.tab = b.dataset.t; ui.cust = ''; window.scrollTo(0, 0); redraw(); });
+  $('#pkfq')?.addEventListener('click', () => fySheet(null));
+  window.onzrpk && window.removeEventListener('zr-pk-redraw', window.onzrpk); window.onzrpk = () => { if (view.isConnected && view.querySelector('#pkl')) packPage(view); }; window.addEventListener('zr-pk-redraw', window.onzrpk);
+  fyReconcile();
   $('#pkmg')?.addEventListener('click', () => { ui.merge = !ui.merge; ls.set('zr.m.pkmerge', ui.merge ? '1' : '0'); redraw(); });
   view.querySelectorAll('[data-s]').forEach(b => b.onclick = () => { ui.sort = b.dataset.s; ls.set('zr.m.pksort', ui.sort); window.scrollTo(0, 0); redraw(); });
   view.querySelectorAll('[data-c]').forEach(b => b.onclick = () => { ui.cust = b.dataset.c; window.scrollTo(0, 0); redraw(); });
@@ -149,51 +171,46 @@ export function packPage(view, opt = {}) {
   };
   const act1 = async (b, a) => {
     const card = b.closest('[data-id]'); const gk = card.dataset.gk || '';
+    if (a === 'glogs') { ui.open.has('g:' + gk) ? ui.open.delete('g:' + gk) : ui.open.add('g:' + gk); redraw(); return; }
+    if (a === 'fyq') { const ids = (gk ? groupOf(gk) : [store.get('packs', card.dataset.id)].filter(Boolean)).map(o => o.id); if (ids.length) fySheet(ids); return; }
     if (a === 'gexp') { ui.exp.has('g:' + gk) ? ui.exp.delete('g:' + gk) : ui.exp.add('g:' + gk); redraw(); return; }
     if (a === 'gdone') {
       const mem = groupOf(gk); if (!mem.length) return; const who0 = store.user?.name || ''; const tot = mem.reduce((x, o) => x + num(o.qty), 0); const lf = mem.reduce((x, o) => x + Math.max(0, num(o.qty) - packedQty(o)), 0);
       if (!window.confirm(`「${pname(mem[0])}」${mem.length} 筆、合計 ${fmtQ(tot)} ${mem[0].unit || ''} 都包完了嗎？\n${lf > 0 ? `還沒登記的 ${fmtQ(+lf.toPrecision(10))} 會補登成今天包完，` : ''}這 ${mem.length} 筆都算完成。`)) return;
-      const ops = mem.map(o => { const l = Math.max(0, +(num(o.qty) - packedQty(o)).toPrecision(10)); const out = l > 0 ? withLog(o, l, who0) : { ...o, steps: { ...(o.steps || {}) } }; out.steps = { ...out.steps, pack: true, done: true, doneAt: today(), doneTime: nowIso() }; const { id, ...d } = out; return { col: 'packs', id: o.id, data: d }; });
+      const L0 = uid('pl'); const ops = mem.map(o => { const l = Math.max(0, +(num(o.qty) - packedQty(o)).toPrecision(10)); const out = l > 0 ? withLog(o, l, who0, L0) : { ...o, steps: { ...(o.steps || {}) } }; out.steps = { ...out.steps, pack: true, done: true, doneAt: today(), doneTime: nowIso() }; const { id, ...d } = out; return { col: 'packs', id: o.id, data: d }; });
+      if (lf > 0) ops.push(...linkOps(mem.map(o => o.id), L0));
       try { await store.batch(ops); toast(`${mem.length} 筆已完成，移到「已完成」`); } catch (e) { toast('儲存失敗：' + (e.message || e)); }
       ui.exp.delete('g:' + gk); redraw(); return;
     }
-    if (a === 'fy') {   // 送到電腦版「標籤列印 › 豐餘標籤」（辦公室在那邊列印）
-      const mem = gk ? groupOf(gk) : [store.get('packs', card.dataset.id)].filter(Boolean); if (!mem.length) return;
-      const d = fyLabelData(mem); if (!d) { toast('這筆沒有對到商品，不能送豐餘標籤'); return; }
-      const had = fySent(mem.map(o => o.id)).length;
-      if (!window.confirm(`送到豐餘標籤？\n${d.name}\n料號 ${d.pn || '（沒有客料號）'}・採購單 ${d.po || '（沒有）'}\n數量 ${fmtQ(+d.qty)}${d.pack ? `・一包 ${fmtQ(+d.pack)}` : '・還沒填一包幾支'}${d.wt ? `・單重 ${d.wt} g` : ''}${had ? '\n\n這筆之前送過，還在標籤清單裡，會再加一筆。' : ''}`)) return;
+    if (a === 'fy') {   // 送到豐餘標籤佇列（平板可以直接印；電腦版「標籤列印 › 豐餘標籤」也看得到）
+      const mem = gk ? groupOf(gk) : [store.get('packs', card.dataset.id)].filter(Boolean); if (!mem.length) return; const ids = mem.map(o => o.id);
+      let d = fyLabelData(mem); if (!d) { toast('這筆沒有對到商品，不能送豐餘標籤'); return; }
+      if (!(+d.qty > 0)) {   // 都登記完了才送（這次要包的是 0）：用最後一次登記的數量，並記到那次登記上
+        const last = mem.flatMap(o => o.logs || []).sort((x, y) => String(x.at).localeCompare(String(y.at))).pop();
+        if (!last) { toast('數量是 0，先填幾包、尾數再送'); return; }
+        d = { ...d, qty: String(Math.round(last.id ? lidSum(last.id) : num(last.qty))), ...(last.id ? { lid: last.id } : {}) };
+      }
+      const had = fySent(ids); const old = had.find(x => !x.printedAt && fyOnly(x, ids) && fyIds(x).length === ids.length && (x.lid || '') === (d.lid || ''));
+      const miss = fyBad(d);
+      if (!window.confirm(`送到豐餘標籤？\n${d.name}\n料號 ${d.pn || '（沒有客料號）'}・採購單 ${d.po || '（沒有）'}\n數量 ${fmtQ(+d.qty)}${d.pack ? `・一包 ${fmtQ(+d.pack)}` : ''}${d.wt ? `・單重 ${d.wt} g` : ''}${miss ? `\n\n注意：${miss}，這樣印不出來，請先在上面填好。` : ''}${old ? '\n\n佇列裡還沒印的那一筆會換成這次的數量（不會多一筆）。' : had.length ? '\n\n之前送的已經印過了，這次會再加一筆。' : ''}`)) return;
       b.disabled = true;
-      try { await store.save('labels', uid('L'), d); store.log('標籤', `包裝排程送豐餘標籤：${d.name} ${d.qty}（採購單 ${d.po || '—'}${mem.length > 1 ? `，${mem.length} 筆合併` : ''}）`); toast('已送到豐餘標籤，按「在這台印豐餘標籤」就會印'); } catch (e) { toast('送出失敗：' + (e.message || e)); }
-      redraw(); return;
-    }
-    if (a === 'fyp') {   // 在這台（平板選的標籤機）印豐餘標籤：版面跟電腦版一樣，交給主機列印小幫手
-      const mem = gk ? groupOf(gk) : [store.get('packs', card.dataset.id)].filter(Boolean); const L = fySent(mem.map(o => o.id)); if (!L.length) return;
-      const set = store.setting('labels') || {}; const pt = curPrinter(); const doc = fyDoc(L, { date: today(), vendor: set.vendor || '501823' });
-      if (doc.bad) { toast(`「${doc.bad.spec || doc.bad.name}」的數量、單重或一包幾支還沒填，先在上面填好再重新送一筆`); return; }
-      if (!window.confirm(`在「${pt.name}」印豐餘標籤 ${doc.n} 張？\n${L.map(x => `${x.pn}　單號 ${x.po || '—'}　${fmtQ(+x.qty)}（一包 ${fmtQ(+x.pack)}）`).join('\n')}\n交貨日期印今天 ${today().slice(5).replace('-', '/')}。`)) return;
-      b.disabled = true;
-      const [c2, h2] = rotatedDoc(doc.css, doc.html, (set.hostRot || {})[pt.printer] || 'left');
-      const html = `<!doctype html><html lang="zh-Hant"><head><meta charset="utf-8"><title>豐餘標籤</title><style>${c2}</style></head><body>${h2}</body></html>`;
-      try {
-        await store.batch([{ col: 'printjobs', id: uid('pj'), data: { status: 'queued', type: 'LABEL', no: `豐餘標籤 ${doc.n} 張`, what: `豐餘標籤 ${doc.n} 張`, printer: pt.printer, html, by: store.user?.name || '', at: nowIso() } },
-          ...L.map(x => ({ col: 'labels', id: x.id, data: (({ id, ...r }) => r)({ ...x, printedAt: nowIso() }) }))]);
-        store.log('列印', `豐餘標籤 ${doc.n} 張（包裝排程，${pt.name}）`); toast(`已送出 ${doc.n} 張，到「${pt.name}」拿標籤`);
-      } catch (e) { toast('送出失敗：' + (e.message || e)); }
+      try { await store.save('labels', old ? old.id : uid('L'), d); store.log('標籤', `包裝排程送豐餘標籤：${d.name} ${d.qty}（採購單 ${d.po || '—'}${mem.length > 1 ? `，${mem.length} 筆合併` : ''}）`); toast('已送到豐餘標籤，按「🖨 豐餘標籤」看清單、列印'); } catch (e) { toast('送出失敗：' + (e.message || e)); }
       redraw(); return;
     }
     if (a === 'reg') {   // 照上面的「幾包 × 一包幾支 ＋ 尾數」登記這次包好的數量；合併卡照預交日期早的先扣，扣滿的那張就完成
       const mem = gk ? groupOf(gk) : [store.get('packs', card.dataset.id)].filter(Boolean); if (!mem.length) return;
       const P = packInfo(gk ? groupVirt(mem) : mem[0]); const amt = P.total; const u0 = mem[0].unit || ''; const who0 = store.user?.name || '';
       if (!(amt > 0)) { toast('這次的數量是 0，先填幾包、尾數'); return; }
-      if (amt > P.left && !window.confirm(`這次 ${fmtQ(amt)} ${u0}，比還沒包的 ${fmtQ(P.left)} ${u0} 多，確定嗎？`)) return;
+      if (P.need > 0 && amt > P.left && !window.confirm(overMsg(P.need, P.got, amt, u0))) return;
       if (!window.confirm(`登記這次包好 ${fmtQ(amt)} ${u0}？\n${fmtQ(P.bags)} 包 × ${fmtQ(P.pack)}${+P.tail ? ` ＋ 尾數 ${fmtQ(+P.tail)}` : ''}${mem.length > 1 ? `\n${mem.length} 張採購單照預交日期早的先扣。` : ''}`)) return;
-      b.disabled = true; let rem = amt; const ops = [];
+      b.disabled = true; let rem = amt; const ops = []; const L0 = uid('pl');
       mem.forEach((o, i) => {
         const l = Math.max(0, +(num(o.qty) - packedQty(o)).toPrecision(10)); const take = i === mem.length - 1 ? rem : Math.min(l, rem); rem = +(rem - take).toPrecision(10);
-        const out = take > 0 ? withLog(o, take, who0) : { ...o }; delete out.bags; delete out.tail; delete out.gbags; delete out.gtail;   // 登記完：包數、尾數回到自動（照剩下的算）
+        const out = take > 0 ? withLog(o, take, who0, L0) : { ...o }; delete out.bags; delete out.tail; delete out.gbags; delete out.gtail;   // 登記完：包數、尾數回到自動（照剩下的算）
         const { id, ...d } = out; ops.push({ col: 'packs', id: o.id, data: d });
       });
-      try { await store.batch(ops); toast(`已登記 ${fmtQ(amt)} ${u0}${ops.some(x => x.data.steps?.done && !isDone(store.get('packs', x.id) || {})) ? '' : ''}`); } catch (e) { toast('儲存失敗：' + (e.message || e)); }
+      ops.push(...linkOps(mem.map(o => o.id), L0));
+      try { await store.batch(ops); toast(`已登記 ${fmtQ(amt)} ${u0}`); } catch (e) { toast('儲存失敗：' + (e.message || e)); }
       redraw(); return;
     }
     if (a === 'mdone') a = 'done';
@@ -205,24 +222,39 @@ export function packPage(view, opt = {}) {
     if (a === 'stk') { const gg = g(o); if (gg) adjustStock(gg, redraw); return; }
     if (a === 'exp') { ui.exp.has(o.id) ? ui.exp.delete(o.id) : ui.exp.add(o.id); redraw(); return; }
     if (a === 'logs') { ui.open.has(o.id) ? ui.open.delete(o.id) : ui.open.add(o.id); redraw(); return; }
+    const saveOps = async (ops, okMsg) => { try { await store.batch(ops); if (okMsg) toast(okMsg); } catch (e) { toast(/不認識/.test(e.message || '') ? '存不進去：伺服器還是舊版，請管理者重新啟動伺服器' : '儲存失敗：' + (e.message || e)); } redraw(); };
     if (a === 'add') {
       const inp = card.querySelector('[data-n]'); const v = num(inp.value);
       if (!(v > 0)) { toast('先填這次包好的數量'); inp.focus(); return; }
-      if (need > 0 && v > left && !window.confirm(`這次 ${fmtQ(v)} ${u}，比還剩的 ${fmtQ(left)} ${u} 多，確定嗎？`)) return;
-      const out = withLog(o, v, who); b.disabled = true;
-      return save(o, out, out.steps.done && !isDone(o) ? `已登記 ${fmtQ(v)} ${u}，這筆包完了` : `已登記 ${fmtQ(v)} ${u}`);
+      if (need > 0 && v > left && !window.confirm(overMsg(need, got, v, u))) return;
+      const L0 = uid('pl'); const out = withLog(o, v, who, L0); b.disabled = true;
+      return saveOps([{ col: 'packs', id: o.id, data: noId(out) }, ...linkOps([o.id], L0)], out.steps.done && !isDone(o) ? `已登記 ${fmtQ(v)} ${u}，這筆包完了` : `已登記 ${fmtQ(v)} ${u}`);
     }
     if (a === 'done') {
       if (!window.confirm(left > 0 ? `「${pname(o)}」還剩 ${fmtQ(left)} ${u}，都包完了嗎？\n會登記一筆 ${fmtQ(left)} ${u}，並算完成。` : `「${pname(o)}」算完成嗎？`)) return;
-      const out = left > 0 ? withLog(o, left, who) : { ...o, steps: { ...(o.steps || {}) } };
+      const L0 = uid('pl'); const out = left > 0 ? withLog(o, left, who, L0) : { ...o, steps: { ...(o.steps || {}) } };
       out.steps = { ...out.steps, pack: true, done: true, doneAt: today(), doneTime: nowIso() };
-      return save(o, out, '已完成，移到「已完成」');
+      return saveOps([{ col: 'packs', id: o.id, data: noId(out) }, ...(left > 0 ? linkOps([o.id], L0) : [])], '已完成，移到「已完成」');
     }
-    if (a === 'undo') { const steps = { ...(o.steps || {}) }; steps.done = false; delete steps.doneAt; delete steps.doneTime; return save(o, { ...o, steps }, '已改回要包裝'); }
-    if (a === 'dellog') {
-      const i = +b.dataset.li; const l = (o.logs || [])[i]; if (!l) return;
-      if (!window.confirm(`刪除這筆紀錄？\n${logTime(l)}　${fmtQ(num(l.qty))} ${u}　${l.by || ''}`)) return;
-      return save(o, { ...o, logs: o.logs.filter((_, k) => k !== i) }, '已刪除這筆紀錄');
+    if (a === 'undo') {   // 退回要包裝：登記紀錄一起撤回、標籤佇列一起清（不然重新登記會新舊疊加）
+      const P = undoPlan(o); if (!window.confirm(undoText(pname(o), P, u))) return;
+      b.disabled = true; store.log('包裝', `退回要包裝：${pname(o)}（撤回登記 ${P.logsN} 筆 ${fmtQ(P.got)}，刪標籤 ${P.mineN} 筆${P.prN ? `，已印 ${P.prN} 張作廢` : ''}）`);
+      return saveOps(P.ops, P.prN || P.sharedPr ? `已退回要包裝。已印的 ${P.prN + P.sharedPr} 張標籤請撕掉作廢` : '已退回要包裝，登記紀錄已撤回');
+    }
+    if (a === 'dellog' || a === 'edlog') {
+      const i = +b.dataset.li; const l = (o.logs || [])[i]; if (!l) return; const old = num(l.qty); const mineLog = (p, k) => p.id === o.id && k === i; let v = 0;
+      if (a === 'edlog') {
+        const r = window.prompt(`這筆登記改成多少 ${u}？（原本 ${fmtQ(old)}）`, String(old)); if (r === null) return; v = num(r);
+        if (!(v > 0)) { toast('請填大於 0 的數字；要拿掉這筆請按 ×'); return; } if (v === old) return;
+        if (need > 0 && got - old + v > need && !window.confirm(overMsg(need, +(got - old).toPrecision(10), v, u))) return;
+      }
+      const S = labelSync(l.id, l.id ? lidSum(l.id, mineLog) + v : 0);
+      const lbl = S.n ? (S.ops.some(x => !x.delete) ? `\n對應的豐餘標籤 ${S.n} 筆數量會跟著改${S.prN ? `；已印的 ${S.prN} 張數量不對了，請撕掉重印` : ''}。` : `\n對應的豐餘標籤 ${S.n} 筆會從佇列刪掉${S.prN ? `；已印的 ${S.prN} 張請撕掉作廢` : ''}。`) : '';
+      if (a === 'dellog' ? !window.confirm(`刪除這筆紀錄？\n${logTime(l)}　${fmtQ(old)} ${u}　${l.by || ''}\n已包數量會變成 ${fmtQ(+(got - old).toPrecision(10))} ${u}。${lbl}`) : (lbl && !window.confirm(`改成 ${fmtQ(v)} ${u}。${lbl}`))) return;
+      const d = fixDone({ ...o, logs: a === 'dellog' ? o.logs.filter((_, k) => k !== i) : o.logs.map((x, k) => k === i ? { ...x, qty: v, editAt: nowIso(), editBy: who } : x) });
+      const moved = isDone(d) !== isDone(o) ? (isDone(d) ? '，數量夠了，算完成' : '，數量不夠了，退回要包裝') : '';
+      store.log('包裝', `${a === 'dellog' ? '刪除' : '修改'}登記：${pname(o)} ${fmtQ(old)}${a === 'edlog' ? ` → ${fmtQ(v)}` : ''}`);
+      return saveOps([{ col: 'packs', id: o.id, data: noId(d) }, ...S.ops], (a === 'dellog' ? '已刪除這筆紀錄' : `已改成 ${fmtQ(v)} ${u}`) + moved + (S.prN ? `。已印的 ${S.prN} 張標籤請撕掉` : ''));
     }
   };
   $('#pkl').addEventListener('click', ev => { const b = ev.target.closest('[data-a]'); if (b) act1(b, b.dataset.a); });
@@ -254,6 +286,76 @@ export function packPage(view, opt = {}) {
   $('#pkl').addEventListener('keydown', ev => { if (ev.key === 'Enter' && ev.target.matches('[data-pf]')) { ev.preventDefault(); ev.target.blur(); } });
   $('#pkl').addEventListener('keydown', ev => { if (ev.key === 'Enter' && ev.target.matches('[data-n]')) { ev.preventDefault(); const b = ev.target.closest('[data-id]').querySelector('[data-a="add"]'); act1(b, 'add'); } });
 }
+// ---- 豐餘標籤佇列：先看清單（品名規格、數量、採購單、加入時間），可以逐筆刪除、清除全部；資料不完整的標紅跳過，不擋其他張 ----
+//   列印交給主機的列印小幫手：主機回報「印好了」才標成印過；失敗、逾時、取消都不標，原因顯示在最上面。
+let fyJob = null;      // 最近一次送出的列印：{ id, n, ids, t0, st（''＝還在印／done／failed）, msg, pn }
+let fySheetDraw = null;   // 佇列視窗開著的時候＝重畫它的函式
+const fyStat = () => !fyJob ? '' : `<div class="fyst ${fyJob.st || 'run'}" role="status">${esc(fyJob.msg)}</div>`;
+const fyTouch = full => { if (!fySheetDraw) return; if (full) return fySheetDraw(); const b = document.getElementById('fyst'); if (b) b.innerHTML = fyStat(); };
+const withTimeout = (p, ms, msg) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error(msg)), ms))]);
+/** 主機回報印好了的，才標成印過（視窗關掉、之後才印出來的也補標） */
+let fyRecBusy = false;
+async function fyReconcile() {
+  if (fyRecBusy) return; const L = store.list('labels').filter(x => x.type === 'fy' && x.pj && x.pjAt !== 'done' && store.get('printjobs', x.pj)?.status === 'done'); if (!L.length) return;
+  fyRecBusy = true; try { await store.batch(L.map(x => ({ col: 'labels', id: x.id, data: noId({ ...x, printedAt: nowIso(), pjAt: 'done' }) }))); } catch (e) {} finally { fyRecBusy = false; }
+}
+function fyWatch() {
+  const J = fyJob; const tick = async () => {
+    if (fyJob !== J) return; const j = store.get('printjobs', J.id); const sec = Math.round((Date.now() - J.t0) / 1000);
+    if (j?.status === 'done') { J.st = 'done'; J.msg = `✓ 印好了：${j.msg || `${J.n} 張`}`; await fyReconcile(); toast(`已印出 ${J.n} 張，到「${J.pn}」拿標籤`); return fyTouch(true); }
+    if (j?.status === 'failed') { J.st = 'failed'; J.msg = `✗ 列印失敗：${j.msg || '主機沒有說原因'}。沒有標成印過，排除後再按一次列印。`; toast('列印失敗：' + (j.msg || '')); return fyTouch(true); }
+    if (sec > 300) { J.st = 'failed'; J.msg = '✗ 等了 5 分鐘主機都沒有印出來，沒有標成印過。請看主機的列印小幫手有沒有開；之後如果印出來了，這裡會自動標成印過。'; return fyTouch(true); }
+    J.msg = j?.status === 'printing' ? `主機列印中…（${J.n} 張，${sec} 秒）` : sec > 40 ? `送出 ${sec} 秒了，主機還沒開始印（列印小幫手可能沒開或卡住）。還沒標成印過。` : `已送出 ${J.n} 張，等主機列印…（${sec} 秒）`;
+    fyTouch(false); setTimeout(tick, 1500);
+  }; tick();
+}
+/** 實際送出列印。L：要印的標籤（不完整的先濾掉） */
+async function fyPrint(L) {
+  const ok = L.filter(x => !fyBad(x)); if (!ok.length) { toast('沒有可以印的（資料不完整）'); return; }
+  if (fyJob && !fyJob.st) { toast('上一批還在印，等它印完再按'); return; }
+  const set = store.setting('labels') || {}; const pt = curPrinter(); const doc = fyDoc(ok, { date: today(), vendor: set.vendor || '501823' }); if (doc.bad) return;
+  if (!window.confirm(`在「${pt.name}」印豐餘標籤 ${doc.n} 張？\n${ok.map(x => `${x.pn}　單號 ${x.po || '—'}　${fmtQ(+x.qty)}（一包 ${fmtQ(+x.pack)}）`).join('\n')}\n交貨日期印今天 ${today().slice(5).replace('-', '/')}。`)) return;   // 按取消：什麼都不動
+  const J = fyJob = { id: uid('pj'), n: doc.n, ids: ok.map(x => x.id), t0: Date.now(), st: '', msg: '檢查主機的列印小幫手…', pn: pt.name, sent: false }; fyTouch(true);
+  try {
+    let on; try { on = !!(await withTimeout(fetch('/api/print/helper', { credentials: 'same-origin' }).then(r => r.json()), 10000, '連不到主機')).online; } catch (e) { throw new Error('連不到主機（網路斷了？），沒有送出'); }
+    if (!on) throw new Error('主機的列印小幫手沒有開，沒有送出。請跟管理者說，開了以後再按一次');
+    const [c2, h2] = rotatedDoc(doc.css, doc.html, (set.hostRot || {})[pt.printer] || 'left');
+    const html = `<!doctype html><html lang="zh-Hant"><head><meta charset="utf-8"><title>豐餘標籤</title><style>${c2}</style></head><body>${h2}</body></html>`;
+    // 標籤上只記「送給哪個列印工作」（pj），印過了（printedAt）要等主機回報印好才標
+    await withTimeout(store.batch([{ col: 'printjobs', id: J.id, data: { status: 'queued', type: 'LABEL', no: `豐餘標籤 ${doc.n} 張`, what: `豐餘標籤 ${doc.n} 張`, printer: pt.printer, html, by: store.user?.name || '', at: nowIso() } },
+      ...ok.map(x => ({ col: 'labels', id: x.id, data: (({ id, pjAt, ...r }) => r)({ ...x, pj: J.id }) }))]), 20000, '送出 20 秒沒有回應，請看一下網路再按一次');
+    J.sent = true; J.msg = `已送出 ${doc.n} 張，等主機列印…`; store.log('列印', `豐餘標籤 ${doc.n} 張（包裝排程，${pt.name}）`);
+  } catch (e) { J.st = 'failed'; J.msg = '✗ 沒有印出來：' + (e.message || e); toast(J.msg); }
+  fyTouch(true); if (J.sent) fyWatch();
+}
+/** ids：只看這幾筆排程的標籤；null＝整個佇列 */
+function fySheet(ids) {
+  const el = document.createElement('div'); el.className = 'sheet fyq'; document.body.append(el); document.body.classList.add('noscroll');
+  const close = () => { fySheetDraw = null; el.remove(); document.body.classList.remove('noscroll'); window.dispatchEvent(new Event('zr-pk-redraw')); };
+  const list = () => (ids ? fySent(ids) : fyQueue()).sort((a, b) => (+a.at || 0) - (+b.at || 0));
+  const tm = v => { const d = new Date(/^\d+$/.test(String(v)) ? +v : v); return isNaN(d) ? '' : `${d.getMonth() + 1}/${d.getDate()} ${pad2(d.getHours())}:${pad2(d.getMinutes())}`; };
+  const row = x => { const bad = fyBad(x); const n = bad ? 0 : fyCount([x]); const busy = fyJob && !fyJob.st;
+    return `<div class="card fyrow ${bad ? 'bad' : ''}" data-l="${esc(x.id)}"><div class="gm"><b>${esc(x.name || '')}</b><small>${esc([x.pn, x.spec].filter(Boolean).join('・'))}</small></div>
+      <div class="fyr-q"><span>數量<b>${fmtQ(+x.qty || 0)}</b></span><span>一包<b>${+x.pack > 0 ? fmtQ(+x.pack) : '—'}</b></span><span>採購單<b>${esc(x.po || '—')}</b></span><span>加入時間<b>${tm(x.at)}</b></span></div>
+      <div class="fyr-s">${bad ? `<em>資料不完整：${bad}。這筆不會印，請刪掉，回排程填好再送一次</em>` : x.printedAt ? `<span class="ok">印過了 ${tm(x.printedAt)}（${n} 張）</span>` : `<span>還沒印（${n} 張）</span>`}${bad ? '' : `<button type="button" class="pkb" data-p1 ${busy ? 'disabled' : ''}>${x.printedAt ? '再印一次' : '印這筆'}</button>`}<button type="button" class="pkb del" data-d1>刪除</button></div></div>`; };
+  const draw = fySheetDraw = () => {
+    const L = list(); const ok = L.filter(x => !fyBad(x)), un = ok.filter(x => !x.printedAt), bad = L.length - ok.length; const busy = fyJob && !fyJob.st; const y = el.scrollTop;
+    el.innerHTML = `<div class="sheet-hd"><button class="link" data-x>關閉</button><b>豐餘標籤佇列${ids ? '' : '（全部）'}</b><span style="width:40px"></span></div>
+      <div id="fyst">${fyStat()}</div>
+      <div class="note" style="text-align:left;margin:8px 0">共 ${L.length} 筆${ok.length ? `、可以印 ${fyCount(ok)} 張` : ''}${bad ? `；<b style="color:var(--bad)">${bad} 筆資料不完整（標紅）不會印</b>，其他照印` : ''}。印到「${esc(curPrinter().name)}」，交貨日期印今天。主機回報印好了才會標成「印過了」。</div>
+      ${L.length ? L.map(row).join('') : '<div class="card ph"><b>佇列是空的</b><span class="muted">在排程按「送到豐餘標籤」就會出現在這裡。</span></div>'}
+      ${L.length ? `<div class="pkact fyact">${un.length ? `<button type="button" class="pkb go" data-pall ${busy ? 'disabled' : ''}>🖨 印還沒印的 ${fyCount(un)} 張</button>` : ok.length ? `<button type="button" class="pkb go" data-pall ${busy ? 'disabled' : ''}>🖨 全部再印一次 ${fyCount(ok)} 張</button>` : ''}<button type="button" class="pkb del" data-clr>清除全部 ${L.length} 筆</button></div>` : ''}`;
+    el.scrollTop = y;
+    el.querySelector('[data-x]').onclick = close;
+    const get = b => store.get('labels', b.closest('[data-l]').dataset.l);
+    el.querySelectorAll('[data-p1]').forEach(b => b.onclick = () => { const x = get(b); if (x) fyPrint([x]); });
+    el.querySelector('[data-pall]')?.addEventListener('click', () => { const L2 = list().filter(x => !fyBad(x)); const u2 = L2.filter(x => !x.printedAt); fyPrint(u2.length ? u2 : L2); });
+    const del = async (D, msg) => { if (!D.length || !window.confirm(msg)) return; try { await store.batch(D.map(x => ({ col: 'labels', id: x.id, delete: true }))); toast(`已刪除 ${D.length} 筆`); } catch (e) { toast('刪除失敗：' + (e.message || e)); } draw(); };
+    el.querySelectorAll('[data-d1]').forEach(b => b.onclick = () => { const x = get(b); if (!x) return; const n = x.printedAt && !fyBad(x) ? fyCount([x]) : 0; del([x], `從佇列刪掉這筆？\n${x.name}　${fmtQ(+x.qty || 0)}　採購單 ${x.po || '—'}${n ? `\n\n已經印了 ${n} 張，請撕掉作廢。` : ''}\n（只刪標籤，不會動包裝登記）`); });
+    el.querySelector('[data-clr]')?.addEventListener('click', () => { const D = list(); const n = fyCount(D.filter(x => x.printedAt && !fyBad(x))); del(D, `清除這 ${D.length} 筆標籤？${n ? `\n其中已經印了 ${n} 張；如果不要了請撕掉作廢。` : ''}\n（只清標籤佇列，不會動包裝登記）`); });
+  };
+  draw();
+}
 /** 點品名：看配方（全螢幕；每包幾個、還要用多少、庫存夠不夠） */
 function bomSheet(o) {
   const B = packBom(o); const u = esc(o.unit || '');
@@ -272,7 +374,10 @@ function bomSheet(o) {
 }
 /** 排程有變動（電腦版新增、別人登記了）：正在打字（搜尋、數量）就先不重畫，免得打到一半被清掉 */
 export function onPackChange(view, ch) {
+  if (ch.has('printjobs')) fyReconcile();
+  if (ch.has('labels') && fySheetDraw) fySheetDraw();
   if (!(ch.has('packs') || ch.has('goods') || ch.has('bills') || ch.has('labels'))) return;
+  if (fySheetDraw) return;   // 佇列視窗開著：關掉以後再重畫後面的清單
   const ae = document.activeElement;
   if (view.contains(ae) && ae.matches('input')) { if (ae.id === 'pkq') { const l = view.querySelector('#pkl'); if (l) l.innerHTML = listHtml(rows()); } return; }
   if ([...view.querySelectorAll('[data-n]')].some(i => i.value.trim())) return;   // 有人填了數量還沒按登記

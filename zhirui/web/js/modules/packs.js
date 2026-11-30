@@ -5,7 +5,7 @@ import { $, esc, today, daysLeft, uid, qTerms, matchQ, slash, fmtQ } from '../co
 import { store } from '../core/store.js';
 import { toast, modal, confirm, tabs, combo, onSearch } from '../core/ui.js';
 import { customers, cshort, calc, goodsLabel } from '../core/calc.js';
-import { packBom, fyLabelData } from '../core/packbom.js';
+import { packBom, fyLabelData, undoPlan, undoText } from '../core/packbom.js';
 import { stockBtn, bindStockBtns } from './stockadj.js';
 import { lineHistory, goodsHistory } from './_bills.js';
 import { importPacks } from './packs_import.js';
@@ -75,7 +75,16 @@ function draw(el) {
   onSearch($('#pkQ', el), v => { ui.q = v; draw(el); const i = $('#pkQ', el); i.focus(); i.setSelectionRange(i.value.length, i.value.length); });
   $('#pkNew', el).addEventListener('click', () => editPack(null));
   el.querySelectorAll('[data-step]').forEach(cb => cb.addEventListener('change', async () => {
-    const o = list[+cb.dataset.i]; const steps = { ...(o.steps || {}) }; steps[cb.dataset.step] = cb.checked;
+    const o = list[+cb.dataset.i];
+    if (cb.dataset.step === 'done' && !cb.checked) {   // 取消「已完成」：登記紀錄、豐餘標籤佇列一起撤回（不然重新登記會新舊疊加）；跟 App／平板同一套（core/packbom.js undoPlan）
+      const P = undoPlan(o);
+      if (P.logsN || P.mineN || P.sharedN) {
+        if (!await confirm(undoText(pname(o), P, o.unit || ''), { ok: '退回要包裝' })) { cb.checked = true; return; }
+        try { await store.batch(P.ops); toast(P.prN || P.sharedPr ? `已退回要包裝。已印的 ${P.prN + P.sharedPr} 張標籤請撕掉作廢` : '已退回要包裝，登記紀錄已撤回'); } catch (e) { toast(saveErr(e)); draw(el); }
+        return;
+      }
+    }
+    const steps = { ...(o.steps || {}) }; steps[cb.dataset.step] = cb.checked;
     if (cb.dataset.step === 'done') { if (cb.checked) { steps.doneAt = today(); steps.doneTime = new Date().toISOString(); } else { delete steps.doneAt; delete steps.doneTime; } }
     const data = { ...o, steps }; delete data.id;
     try { await store.save('packs', o.id, data); } catch (e) { toast(saveErr(e)); draw(el); }

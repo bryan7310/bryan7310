@@ -478,8 +478,16 @@ body.pad .card { border: 1px solid var(--line); }
 .pkpt b { font-size: 18px; font-variant-numeric: tabular-nums; }
 .pkpt .link { margin-left: auto; font-size: 14px; }
 .pklogs { display: grid; gap: 2px; font-size: 14px; border-top: 1px dashed var(--line); padding-top: 4px; }
-.pklogs > div { display: grid; grid-template-columns: 96px 1fr auto 34px; gap: 8px; align-items: center; font-variant-numeric: tabular-nums; }
+.pklogs > div { display: grid; grid-template-columns: 96px auto 1fr 48px 40px; min-height: 40px; gap: 8px; align-items: center; font-variant-numeric: tabular-nums; }
 .pklogs .link { font-size: 20px; color: var(--bad); }
+.pklogs .link.ed { font-size: 16px; color: var(--accent); font-weight: 700; }
+.fyst { padding: 10px 12px; border-radius: 12px; font-size: 16px; font-weight: 700; border: 2px solid var(--line); }
+.fyst.done { border-color: var(--ok, #1a7f37); color: var(--ok, #1a7f37); } .fyst.failed { border-color: var(--bad); color: var(--bad); }
+.fyrow { display: grid; gap: 6px; margin-bottom: 8px; } .fyrow.bad { border: 2px solid var(--bad); background: color-mix(in srgb, var(--bad) 8%, var(--card)); }
+.fyr-q { display: flex; flex-wrap: wrap; gap: 4px 18px; font-size: 13px; color: var(--muted); } .fyr-q b { display: block; font-size: 17px; color: var(--text); font-variant-numeric: tabular-nums; }
+.fyr-s { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; font-size: 15px; } .fyr-s > span, .fyr-s > em { flex: 1 1 200px; font-style: normal; } .fyr-s em { color: var(--bad); font-weight: 700; } .fyr-s .ok { color: var(--muted); }
+.fyr-s .pkb { flex: none; min-height: 44px; padding: 0 16px; font-size: 16px; } .pkb.del { color: var(--bad); }
+.fyact { margin-top: 12px; display: flex; gap: 8px; } .fyact .del { flex: 0 0 auto; padding: 0 16px; }
 .pkadd { grid-column: 1 / -1; display: grid; grid-template-columns: 1fr auto; gap: 8px; }
 .pkadd input { font: inherit; font-size: 22px; font-weight: 700; height: 54px; min-width: 0; border: 2px solid var(--text); border-radius: 12px; padding: 0 12px; background: var(--card); color: var(--text); text-align: right; }
 .pkadd input::placeholder { font-size: 15px; font-weight: 400; }
