@@ -8,6 +8,8 @@ import { addStaffLabel } from './staff.js';
 import { adjustStock } from './stock.js';
 import { packBom, packInfo, fyLabelData, packPo } from '../core/packbom.js';
 import { uid } from '../core/util.js';
+import { fyDoc, fyCount, rotatedDoc } from '../core/fylabel.js';
+import { curPrinter } from './label.js';
 export { packInfo };
 
 const SOON = 3;
@@ -94,7 +96,9 @@ const groupOf = k => store.list('packs').filter(o => !isDone(o) && o.gid && o.gi
 /** 這筆（或這幾筆）送到豐餘標籤了沒：labels 集合裡還有 packId／packIds 對得上的 */
 const fySent = ids => store.list('labels').filter(x => x.type === 'fy' && (ids.includes(x.packId) || (x.packIds || []).some(i => ids.includes(i))));
 const isFy = o => /豐餘/.test(cn(o) + (o.cust || '')) || (!o.cid && !o.cust && /^AH\d/i.test(String(g(o)?.spec || '')));   // 客戶是豐餘；或沒填客戶但客料號是豐餘的 AH 開頭
-const fyBtn = ids => { const n = fySent(ids).length; return `<button type="button" class="pkb ${n ? 'on' : ''}" data-a="fy">${n ? '✓ 已送到豐餘標籤（再送一次）' : '送到豐餘標籤'}</button>`; };
+const fyBtn = ids => { const L = fySent(ids); if (!L.length) return '<button type="button" class="pkb" data-a="fy">送到豐餘標籤</button>';
+  const pr = L.filter(x => x.printedAt).length;
+  return `<button type="button" class="pkb go" data-a="fyp">🖨 在這台印豐餘標籤（${fyCount(L)} 張）${pr === L.length ? '<small style="display:block;font-size:12px;font-weight:400">印過了，再印一次</small>' : ''}</button><button type="button" class="pkb" data-a="fy">再送一筆</button>`; };
 const groupVirt = mem => ({ ...mem[0], qty: String(mem.reduce((a, o) => a + num(o.qty), 0)), tail: mem[0].gtail, bags: mem[0].gbags, logs: mem.flatMap(o => o.logs || []) });   // 合計當成一筆來算（單重、一包幾支用第一筆的，尾數用合併後的）
 function groupCard(k, mem0, C) {
   const mem = mem0.slice().sort(byDue); const first = mem[0]; const po1 = packPo(mem.find(o => packPo(o)) || first); const V = groupVirt(mem); const u = esc(first.unit || '');
@@ -112,7 +116,7 @@ function groupCard(k, mem0, C) {
       ${packBox(P, u, mem.length)}</div>
     <div class="pkmems">${mem.map(o => { const q = num(o.qty), gq = packedQty(o); const d2 = o.due ? daysLeft(o.due) : null; return `<div class="pkmem"><span class="pkm-d ${d2 !== null && d2 < 0 ? 'late' : ''}">${o.due ? esc(slash(o.due).slice(5)) : '—'}</span><span class="pkm-n">${esc(o.note || '')}</span><b>${fmtQ(q)}</b><small>${gq > 0 ? `已包 ${fmtQ(gq)}` : ''}</small><button type="button" class="pkchk sm" data-a="mdone" data-mid="${esc(o.id)}" aria-label="這一筆完成"><b>☐</b><small>完成</small></button></div>`; }).join('')}</div>
     <div class="pkact"><button type="button" class="pkb" data-a="gdone">這 ${mem.length} 筆全部完成</button><button type="button" class="pkb" data-a="lbl">🏷 印標籤</button>${isFy(first) ? fyBtn(mem.map(o => o.id)) : ''}</div>
-    ${isFy(first) ? `<div class="note" style="grid-column:1/-1;text-align:left;margin:0">送到豐餘標籤：${mem.length} 筆合成一筆，數量用合計，採購單號用預交日期最早的${po1 ? `（${esc(po1)}）` : ''}。到電腦版「標籤列印 › 豐餘標籤」列印。</div>` : ''}</div>`;
+    ${isFy(first) ? `<div class="note" style="grid-column:1/-1;text-align:left;margin:0">送到豐餘標籤：${mem.length} 筆合成一筆，數量用這次要包的，採購單號用預交日期最早的${po1 ? `（${esc(po1)}）` : ''}。送出後可以直接在這台印，電腦版「標籤列印 › 豐餘標籤」也看得到。</div>` : ''}</div>`;
 }
 let BACK = '';
 export function packPage(view, opt = {}) {
@@ -159,7 +163,22 @@ export function packPage(view, opt = {}) {
       const had = fySent(mem.map(o => o.id)).length;
       if (!window.confirm(`送到豐餘標籤？\n${d.name}\n料號 ${d.pn || '（沒有客料號）'}・採購單 ${d.po || '（沒有）'}\n數量 ${fmtQ(+d.qty)}${d.pack ? `・一包 ${fmtQ(+d.pack)}` : '・還沒填一包幾支'}${d.wt ? `・單重 ${d.wt} g` : ''}${had ? '\n\n這筆之前送過，還在標籤清單裡，會再加一筆。' : ''}`)) return;
       b.disabled = true;
-      try { await store.save('labels', uid('L'), d); store.log('標籤', `包裝排程送豐餘標籤：${d.name} ${d.qty}（採購單 ${d.po || '—'}${mem.length > 1 ? `，${mem.length} 筆合併` : ''}）`); toast('已送到豐餘標籤，請辦公室列印'); } catch (e) { toast('送出失敗：' + (e.message || e)); }
+      try { await store.save('labels', uid('L'), d); store.log('標籤', `包裝排程送豐餘標籤：${d.name} ${d.qty}（採購單 ${d.po || '—'}${mem.length > 1 ? `，${mem.length} 筆合併` : ''}）`); toast('已送到豐餘標籤，按「在這台印豐餘標籤」就會印'); } catch (e) { toast('送出失敗：' + (e.message || e)); }
+      redraw(); return;
+    }
+    if (a === 'fyp') {   // 在這台（平板選的標籤機）印豐餘標籤：版面跟電腦版一樣，交給主機列印小幫手
+      const mem = gk ? groupOf(gk) : [store.get('packs', card.dataset.id)].filter(Boolean); const L = fySent(mem.map(o => o.id)); if (!L.length) return;
+      const set = store.setting('labels') || {}; const pt = curPrinter(); const doc = fyDoc(L, { date: today(), vendor: set.vendor || '501823' });
+      if (doc.bad) { toast(`「${doc.bad.spec || doc.bad.name}」的數量、單重或一包幾支還沒填，先在上面填好再重新送一筆`); return; }
+      if (!window.confirm(`在「${pt.name}」印豐餘標籤 ${doc.n} 張？\n${L.map(x => `${x.pn}　單號 ${x.po || '—'}　${fmtQ(+x.qty)}（一包 ${fmtQ(+x.pack)}）`).join('\n')}\n交貨日期印今天 ${today().slice(5).replace('-', '/')}。`)) return;
+      b.disabled = true;
+      const [c2, h2] = rotatedDoc(doc.css, doc.html, (set.hostRot || {})[pt.printer] || 'left');
+      const html = `<!doctype html><html lang="zh-Hant"><head><meta charset="utf-8"><title>豐餘標籤</title><style>${c2}</style></head><body>${h2}</body></html>`;
+      try {
+        await store.batch([{ col: 'printjobs', id: uid('pj'), data: { status: 'queued', type: 'LABEL', no: `豐餘標籤 ${doc.n} 張`, what: `豐餘標籤 ${doc.n} 張`, printer: pt.printer, html, by: store.user?.name || '', at: nowIso() } },
+          ...L.map(x => ({ col: 'labels', id: x.id, data: (({ id, ...r }) => r)({ ...x, printedAt: nowIso() }) }))]);
+        store.log('列印', `豐餘標籤 ${doc.n} 張（包裝排程，${pt.name}）`); toast(`已送出 ${doc.n} 張，到「${pt.name}」拿標籤`);
+      } catch (e) { toast('送出失敗：' + (e.message || e)); }
       redraw(); return;
     }
     if (a === 'reg') {   // 照上面的「幾包 × 一包幾支 ＋ 尾數」登記這次包好的數量；合併卡照預交日期早的先扣，扣滿的那張就完成
