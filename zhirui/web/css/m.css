@@ -419,6 +419,12 @@ body.pad .card { border: 1px solid var(--line); }
 .pkchk { appearance: none; display: grid; justify-items: center; align-content: center; gap: 0; min-width: 62px; min-height: 54px; padding: 2px 6px; border: 2px solid var(--line); border-radius: 12px; background: var(--card); color: var(--text); font: inherit; cursor: pointer; touch-action: manipulation; }
 .pkchk b { font-size: 26px; line-height: 1; } .pkchk small { font-size: 12px; color: var(--muted); }
 .pkchk.on { border-color: var(--text); }
+.pkgc { border-left-width: 10px; }
+.pkhd-n small b { color: var(--accent); }
+.pkmems { grid-column: 1 / -1; display: grid; gap: 4px; border-top: 1px dashed var(--line); padding-top: 6px; }
+.pkmem { display: grid; grid-template-columns: 62px 1fr auto auto auto; gap: 8px; align-items: center; font-size: 15px; font-variant-numeric: tabular-nums; }
+.pkmem b { font-size: 18px; } .pkmem small { color: var(--muted); font-size: 12px; } .pkm-n { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: 14px; } .pkm-d.late { color: var(--bad); font-weight: 700; }
+.pkchk.sm { min-width: 54px; min-height: 44px; } .pkchk.sm b { font-size: 22px; }
 .pkcard.pkshut { padding-top: 0; padding-bottom: 0; }
 .pkhead { appearance: none; grid-column: 1; display: grid; grid-template-columns: 92px 1fr auto 22px; gap: 12px; align-items: center; width: 100%; min-height: 60px; padding: 6px 0; border: 0; background: none; color: var(--text); font: inherit; text-align: left; cursor: pointer; touch-action: manipulation; }
 .pkopen .pkhead { border-bottom: 1px dashed var(--line); }
