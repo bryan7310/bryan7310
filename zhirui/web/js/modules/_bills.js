@@ -462,6 +462,7 @@ function bindBill(el, close) {
   };
   el.querySelector('#ryPo')?.addEventListener('click', () => ryf.click());
   el.querySelector('#shipFmt')?.addEventListener('click', () => shipFormat(e));
+  if (edit._cnt) cntHead(el);   // 整個編輯器重畫（例如存檔被擋下來）以後，表頭的欄位要補回來
   el.querySelector('#stkAdj')?.addEventListener('click', () => {   // 明細多一欄「盤點後庫存」；再按一次收起來（填的數字留著，收起來就不會寫入）
     edit._cnt = !edit._cnt; cntHead(el); redrawLines(el);
     if (edit._cnt) { toast('已加「盤點後庫存」欄：填出貨後實際點到的數量，按儲存就會把庫存改成那個數字'); setTimeout(() => el.querySelector('#lines [data-f="cnt"]')?.focus(), 50); }
