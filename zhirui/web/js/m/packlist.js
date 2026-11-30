@@ -1,7 +1,7 @@
 // 「包裝排程」（員工版 App、打包區平板共用）：看電腦版「包裝螺絲」排程（packs 集合）要包什麼。
 //   螺絲包不會一次包完：每次包多少就「登記」一筆（logs：數量、時間、誰登記的），累計到排程數量就自動算完成。
 //   新增、修改、刪除排程在電腦版「包裝螺絲」（modules/packs.js）；這裡只看、登記數量、把商品加到印標籤清單。
-import { esc, today, daysLeft, slash, fmtQ, qTerms, matchQ } from '../core/util.js';
+import { esc, today, daysLeft, slash, fmtQ, qTerms, matchQ, ls } from '../core/util.js';
 import { store } from '../core/store.js';
 import { calc, cshort } from '../core/calc.js';
 import { addStaffLabel } from './staff.js';
@@ -10,7 +10,7 @@ import { packBom, packInfo } from '../core/packbom.js';
 export { packInfo };
 
 const SOON = 3;
-const ui = { tab: 'active', q: '', cust: '', open: new Set(), exp: new Set() };   // open：展開看登記紀錄的排程；exp：點開看內容的排程；cust：客戶篩選
+const ui = { tab: 'active', q: '', cust: '', sort: ls.get('zr.m.pksort', 'no') === 'due' ? 'due' : 'no', open: new Set(), exp: new Set() };   // sort：no 照料號、due 照預交日期（這台裝置記住）；   // open：展開看登記紀錄的排程；exp：點開看內容的排程；cust：客戶篩選
 const toast = msg => { const t = document.getElementById('toast'); t.textContent = msg; t.hidden = false; clearTimeout(toast.t); toast.t = setTimeout(() => t.hidden = true, 2600); };
 const num = v => parseFloat(String(v ?? '').replace(/,/g, '')) || 0;
 const isDone = o => !!(o.steps || {}).done;
@@ -40,7 +40,8 @@ function rows() {
   const all = tabList(); const q = qTerms(ui.q);
   const list = all.filter(o => (!ui.cust || ckey(o) === ui.cust) && (!q.length || matchQ([cn(o), o.cust, pname(o), g(o)?.code, g(o)?.alias, o.note].join(' '), q)));
   // 要包裝：照料號由小到大排（客料號優先，例如豐餘 AH1-00001；沒有客料號用我們的料號），同料號再照預交日期（2026-11-30 使用者要的）
-  if (ui.tab === 'active') list.sort((a, b) => pno(a).localeCompare(pno(b), 'zh-Hant', { numeric: true }) || (a.due || '9').localeCompare(b.due || '9') || (a.date || '').localeCompare(b.date || ''));
+  const byNo = (a, b) => pno(a).localeCompare(pno(b), 'zh-Hant', { numeric: true }), byDue = (a, b) => (a.due || '9').localeCompare(b.due || '9');
+  if (ui.tab === 'active') list.sort((a, b) => (ui.sort === 'due' ? byDue(a, b) || byNo(a, b) : byNo(a, b) || byDue(a, b)) || (a.date || '').localeCompare(b.date || ''));
   else list.sort((a, b) => ((b.steps || {}).doneTime || (b.steps || {}).doneAt || '').localeCompare((a.steps || {}).doneTime || (a.steps || {}).doneAt || ''));
   return ui.tab === 'active' ? list : list.slice(0, 40);
 }
@@ -82,12 +83,14 @@ export function packPage(view, opt = {}) {
   const custs = Object.entries(cc).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], 'zh-Hant'));
   view.innerHTML = `${BACK ? `<div class="hd"><a class="chip" href="${BACK}">‹ 返回</a><h1>包裝排程</h1></div>` : ''}<div class="pkbar"><div class="chips seg" style="margin:0"><button class="chip ${ui.tab === 'active' ? 'on' : ''}" data-t="active">要包裝 ${act.length}</button><button class="chip ${ui.tab === 'done' ? 'on' : ''}" data-t="done">已完成</button></div>
       <input id="pkq" type="search" placeholder="打字找商品、客戶" value="${esc(ui.q)}" autocomplete="off" enterkeyhint="search" aria-label="搜尋排程">
+      ${ui.tab === 'active' ? `<div class="chips seg pksort" style="margin:0" role="group" aria-label="排序"><button class="chip ${ui.sort === 'no' ? 'on' : ''}" data-s="no">照料號</button><button class="chip ${ui.sort === 'due' ? 'on' : ''}" data-s="due">照日期</button></div>` : ''}
       <span class="pksum">${late ? `<b class="late">逾期 ${late}</b>` : ''}${soon ? `<b>${SOON} 天內 ${soon}</b>` : ''}</span></div>
     ${custs.length > 1 || ui.cust ? `<div class="chips pkcust"><button class="chip ${ui.cust ? '' : 'on'}" data-c="">全部客戶 ${tl.length}</button>${custs.map(([c, n]) => `<button class="chip ${ui.cust === c ? 'on' : ''}" data-c="${esc(c)}">${esc(c)} ${n}</button>`).join('')}</div>` : ''}
     <div id="pkl" class="pklist">${listHtml(rows())}</div>`;
   window.scrollTo(0, y);
   const $ = q => view.querySelector(q); const redraw = () => packPage(view);
   view.querySelectorAll('[data-t]').forEach(b => b.onclick = () => { ui.tab = b.dataset.t; ui.cust = ''; window.scrollTo(0, 0); redraw(); });
+  view.querySelectorAll('[data-s]').forEach(b => b.onclick = () => { ui.sort = b.dataset.s; ls.set('zr.m.pksort', ui.sort); window.scrollTo(0, 0); redraw(); });
   view.querySelectorAll('[data-c]').forEach(b => b.onclick = () => { ui.cust = b.dataset.c; window.scrollTo(0, 0); redraw(); });
   let tm = 0; $('#pkq').oninput = ev => { ui.q = ev.target.value; clearTimeout(tm); tm = setTimeout(() => { $('#pkl').innerHTML = listHtml(rows()); }, 200); };
   $('#pkq').onkeydown = ev => { if (ev.key === 'Enter') { ev.preventDefault(); ev.target.blur(); } };
