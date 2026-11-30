@@ -27,7 +27,7 @@ export default {
   badge() { return { cnt: store.list('labels').length }; },
 };
 // 品名中的數字：「盤頭內六角單階螺絲4*10 耐落」→ 4*10
-function lblNum(name) {
+export function lblNum(name) {
   const s = String(name || '').replace(/[＊×xX]/g, '*').replace(/／/g, '/');
   const m = s.match(/\d+(?:\.\d+)?(?:\/\d+)?(?:-\d+(?:\/\d+)?)?(?:\s*\*\s*\d+(?:\.\d+)?(?:\/\d+)?(?:-\d+(?:\/\d+)?)?)+/);
   if (m) return m[0].replace(/\s+/g, ''); const n = s.match(/\d+(?:\.\d+)?(?:\/\d+)?/); return n ? n[0] : '';

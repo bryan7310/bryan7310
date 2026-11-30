@@ -8,9 +8,12 @@ import { customers, cshort, calc, goodsLabel } from '../core/calc.js';
 import { packBom } from '../core/packbom.js';
 import { stockBtn, bindStockBtns } from './stockadj.js';
 import { lineHistory, goodsHistory } from './_bills.js';
+import { importPacks } from './packs_import.js';
+import { lblNum } from './labels.js';
 
 const SOON = 3;   // 幾天內到期算「快到了」
-const ui = { tab: 'active', q: '', cust: '' };
+const ui = { tab: 'active', q: '', cust: '', grp: new Set(), sel: new Set() };   // sel：勾選的排程（一起標包裝中、導入豐餘標籤）；   // grp：展開中的客戶（同客戶排程多的會先縮成一列）
+const GROUP_MIN = 10;   // 同一個客戶幾筆以上先縮成一列
 const isDone = o => !!(o.steps || {}).done;
 const cn = o => o.cid ? cshort(o.cid) : (o.cust || '');
 const pname = o => o.gid ? (store.get('goods', o.gid)?.name || o.prod || '（商品已刪除）') : (o.prod || '');
@@ -33,24 +36,40 @@ function draw(el) {
   const ccnt = {}; for (const o of all) if (inTab(o)) { const v = cn(o); if (v) ccnt[v] = (ccnt[v] || 0) + 1; }
   const custs = Object.keys(ccnt).sort((a, b) => ccnt[b] - ccnt[a] || a.localeCompare(b, 'zh-Hant'));
   if (ui.cust && !ccnt[ui.cust]) custs.push(ui.cust);
+  for (const id of [...ui.sel]) if (!all.some(o => o.id === id && inTab(o))) ui.sel.delete(id);   // 已經不在這個分頁的（刪了、完成了）取消勾選
   const list = all.filter(o => inTab(o) && (!ui.cust || cn(o) === ui.cust) && (!q.length || matchQ([cn(o), o.cust, pname(o), pcode(o), store.get('goods', o.gid)?.alias, o.note, o.qty].join(' '), q)));
   list.sort((a, b) => ui.tab === 'active' ? (a.due || '9').localeCompare(b.due || '9') || (a.date || '').localeCompare(b.date || '') : ((b.steps || {}).doneAt || b.date || '').localeCompare((a.steps || {}).doneAt || a.date || ''));
   const active = all.filter(o => !isDone(o)); const late = active.filter(o => o.due && o.due < t), soon = active.filter(o => o.due && o.due >= t && daysLeft(o.due) <= SOON);
-  el.innerHTML = `<div class="head"><h1>包裝螺絲排程</h1><span class="sp"></span>${tabs('pk', [['active', `進行中 ${active.length}`], ['done', '已完成']], ui.tab)}<button class="btn pri" id="pkNew">＋ 新增排程</button></div>
+  el.innerHTML = `<div class="head"><h1>包裝螺絲排程</h1><span class="sp"></span>${tabs('pk', [['active', `進行中 ${active.length}`], ['done', '已完成']], ui.tab)}<button class="btn" id="pkImp" title="從 Excel 一次匯入多筆排程">匯入 Excel</button><button class="btn pri" id="pkNew">＋ 新增排程</button></div>
     ${ui.tab === 'active' ? `<div class="kpis k3"><div class="kpi ${late.length ? 'alert' : ''}"><span>逾期</span><b>${late.length}</b></div><div class="kpi"><span>${SOON} 天內要交</span><b>${soon.length}</b></div><div class="kpi"><span>進行中</span><b>${active.length}</b></div></div>` : ''}
     <div class="panel"><div class="tools"><input type="search" id="pkQ" style="width:240px;flex:none" placeholder="搜尋商品、料號、客戶" value="${esc(ui.q)}"><span class="muted small nowrap">${list.length} 筆</span><div class="od-vs"><button type="button" class="od-v${ui.cust ? '' : ' on'}" data-v="">全部</button>${custs.map(v => `<button type="button" class="od-v${v === ui.cust ? ' on' : ''}" data-v="${esc(v)}">${esc(v)}<i>${ccnt[v] || 0}</i></button>`).join('')}</div></div>
-    <div class="tw" style="margin-top:10px"><table><thead><tr><th>預交日期</th><th>客戶</th><th>商品</th><th class="n">數量</th><th class="n">庫存</th><th>已包／還剩</th><th>進度</th><th>備註</th><th></th></tr></thead><tbody>${list.map((o, i) => {
+    ${ui.sel.size ? `<div class="banner info" style="margin-top:10px;display:flex;gap:8px;align-items:center;flex-wrap:wrap"><b>已勾 ${ui.sel.size} 筆</b><button class="btn" id="pkSelPack" title="這幾筆一起標成包裝中（平板、App 看得到）">一起標成「包裝中」</button><button class="btn pri" id="pkSelLbl" title="把這幾筆加到「標籤列印 › 豐餘標籤」，在那邊填單重、每包數量後列印">導入豐餘標籤</button><span class="sp"></span><button class="btn ghost" id="pkSelNone">取消勾選</button></div>` : ''}
+    <div class="tw" style="margin-top:10px"><table><thead><tr><th style="width:30px"></th><th>預交日期</th><th>客戶</th><th>商品</th><th class="n">數量</th><th class="n">庫存</th><th>已包／還剩</th><th>進度</th><th>備註</th><th></th></tr></thead><tbody>${(() => { const row = (o, i) => {
       const dl = o.due ? daysLeft(o.due) : null; const st = o.steps || {};
       const tag = o.due && !st.done ? (dl < 0 ? `<span class="pill bad">逾期 ${-dl} 天</span>` : dl <= SOON ? `<span class="pill warn">${dl === 0 ? '今天' : dl + ' 天後'}</span>` : '') : '';
       const sq = stockOf(o.gid); const need = parseFloat(String(o.qty).replace(/,/g, '')) || 0; const short = sq !== null && !st.done && need > 0 && sq < need;
-      return `<tr data-i="${i}"><td class="nowrap">${o.due ? esc(slash(o.due)) : '<span class="muted">沒填</span>'} ${tag}</td><td class="nowrap"><b>${esc(cn(o)) || '<span class="muted">—</span>'}</b></td>
-        <td>${o.gid ? `<button type="button" class="link" data-bom="${i}" title="點一下看這個螺絲包的配方（零件、每包數量、庫存）" style="text-align:left;font:inherit">${esc(pname(o))}</button>` : esc(pname(o))}${pcode(o) ? `<div class="muted small mono" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">${esc(pcode(o))}<button type="button" class="btn xs" data-ghist="${i}" title="${o.cid ? `${esc(cn(o))}買過這個商品的出貨單（新平台＋舊系統）` : '這個商品所有客戶的出貨紀錄（新平台＋舊系統）'}">${o.cid ? '歷史出貨' : '所有客戶出貨'}</button></div>` : o.gid ? '' : '<div class="muted small">（沒有對到商品資料）</div>'}</td>
+      return `<tr data-i="${i}"><td><input type="checkbox" data-sel="${esc(o.id)}" ${ui.sel.has(o.id) ? 'checked' : ''} aria-label="勾選這一筆"></td><td class="nowrap">${o.due ? esc(slash(o.due)) : '<span class="muted">沒填</span>'} ${tag}</td><td class="nowrap"><b>${esc(cn(o)) || '<span class="muted">—</span>'}</b></td>
+        <td>${o.gid ? `<button type="button" class="link" data-bom="${i}" title="點一下看這個螺絲包的配方（零件、每包數量、庫存）" style="text-align:left;font:inherit">${esc(pname(o))}</button>` : esc(pname(o))}${pcode(o) ? `<div class="muted small mono" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">${esc(pcode(o))}${(sp => sp ? `<span>客料號 <b>${esc(sp)}</b></span>` : '')(store.get('goods', o.gid)?.spec)}<button type="button" class="btn xs" data-ghist="${i}" title="${o.cid ? `${esc(cn(o))}買過這個商品的出貨單（新平台＋舊系統）` : '這個商品所有客戶的出貨紀錄（新平台＋舊系統）'}">${o.cid ? '歷史出貨' : '所有客戶出貨'}</button></div>` : o.gid ? '' : '<div class="muted small">（沒有對到商品資料）</div>'}</td>
         <td class="n nowrap"><b>${esc(need ? fmtQ(need) : o.qty || '')}</b> ${esc(o.unit || '')}</td>
         <td class="n nowrap">${sq === null ? '<span class="muted">—</span>' : stockBtn(o.gid, sq, short ? 'bad' : '', (short ? '庫存不夠這一筆要包的數量' : '目前所有倉庫合計') + '；點一下調整庫存')}</td>
         <td class="nowrap">${(() => { const got = packed(o); const logs = o.logs || []; if (!logs.length) return '<span class="muted">還沒登記</span>'; const last = logs[logs.length - 1]; const left = Math.max(0, +(need - got).toPrecision(10)); return `<b>${fmtQ(got)}</b>${need ? `／${fmtQ(need)}` : ''}${st.done ? '' : `　還剩 <b>${fmtQ(left)}</b>`}<div class="muted small" title="${esc(logs.map(l => `${logTime(l)}　${fmtQ(num(l.qty))}　${l.by || ''}`).join('\n'))}">${logs.length} 筆・最後 ${esc(logTime(last))} ${esc(last.by || '')}</div>`; })()}</td>
         <td class="nowrap"><div class="steps" style="margin:0"><label class="${st.pack ? 'on' : ''}"><input type="checkbox" data-step="pack" data-i="${i}" ${st.pack ? 'checked' : ''}>包裝中</label><label class="${st.done ? 'on' : ''}"><input type="checkbox" data-step="done" data-i="${i}" ${st.done ? 'checked' : ''}>已完成</label></div>${st.done && st.doneAt ? `<div class="muted small">${esc(slash(st.doneAt))} 完成</div>` : ''}</td>
         <td class="muted small">${esc(o.note || '')}</td><td class="nowrap"><button class="btn xs" data-edit="${i}">修改</button></td></tr>`;
-    }).join('') || `<tr><td colspan="9" class="muted" style="text-align:center;padding:26px">${all.length || ui.q || ui.cust ? '沒有符合的排程' : '還沒有排程，按右上角「＋ 新增排程」'}</td></tr>`}</tbody></table></div></div>`;
+    };
+      // 同一個客戶的排程很多（例如豐餘一次匯入幾十筆）：先縮成一列，點一下再展開；選了客戶或在搜尋時全部攤開
+      const cnt = {}; for (const o of list) cnt[cn(o)] = (cnt[cn(o)] || 0) + 1;
+      const fold = c => c && !ui.cust && !q.length && cnt[c] >= GROUP_MIN; const seen = new Set(); let out = '';
+      list.forEach((o, i) => {
+        const c = cn(o); if (!fold(c)) { out += row(o, i); return; }
+        if (seen.has(c)) return; seen.add(c);
+        const pn = x => { const g = x.gid ? store.get('goods', x.gid) : null; return g?.spec || g?.code || pname(x); };   // 客料號（客戶給的料號，例如豐餘 AH1-00001）；沒有就用我們的料號
+        const mem = list.map((x, k) => [x, k]).filter(([x]) => cn(x) === c).sort((a, b) => pn(a[0]).localeCompare(pn(b[0]), 'zh-Hant', { numeric: true }) || (a[0].due || '9').localeCompare(b[0].due || '9')); const open = ui.grp.has(c);   // 縮起來的客戶：展開後照料號由小到大排（2026-11-30 使用者要的）
+        const lateN = mem.filter(([x]) => x.due && !isDone(x) && x.due < t).length, soonN = mem.filter(([x]) => x.due && !isDone(x) && x.due >= t && daysLeft(x.due) <= SOON).length, doing = mem.filter(([x]) => (x.steps || {}).pack && !isDone(x)).length;
+        const dues = mem.map(([x]) => x.due).filter(Boolean).sort();
+        out += `<tr class="pkgrp" data-grp="${esc(c)}" style="cursor:pointer;background:var(--bg2,rgba(127,127,127,.08))"><td>${open ? `<input type="checkbox" data-selall="${esc(c)}" ${mem.every(([x]) => ui.sel.has(x.id)) ? 'checked' : ''} title="全選這家" aria-label="全選這家">` : ''}</td><td colspan="9"><b style="display:inline-block;width:1.2em">${open ? '▾' : '▸'}</b><b>${esc(c)}</b>　${mem.length} 筆${dues.length ? `　預交 ${esc(slash(dues[0]))}${dues[dues.length - 1] !== dues[0] ? ' ～ ' + esc(slash(dues[dues.length - 1])) : ''}` : ''}${lateN ? ` <span class="pill bad">逾期 ${lateN}</span>` : ''}${soonN ? ` <span class="pill warn">${SOON} 天內 ${soonN}</span>` : ''}${doing ? ` <span class="pill">包裝中 ${doing}</span>` : ''}<span class="muted small">　${open ? '點一下收起' : '點一下展開，再勾選'}</span></td></tr>`;
+        if (open) out += mem.map(([x, k]) => row(x, k)).join('');
+      });
+      return out; })() || `<tr><td colspan="10" class="muted" style="text-align:center;padding:26px">${all.length || ui.q || ui.cust ? '沒有符合的排程' : '還沒有排程，按右上角「＋ 新增排程」'}</td></tr>`}</tbody></table></div></div>`;
   el.addEventListener('tab', ev => { ui.tab = ev.detail.val; draw(el); }, { once: true });
   el.querySelectorAll('.od-v').forEach(b => b.addEventListener('click', () => { ui.cust = b.dataset.v === ui.cust ? '' : b.dataset.v; draw(el); }));
   onSearch($('#pkQ', el), v => { ui.q = v; draw(el); const i = $('#pkQ', el); i.focus(); i.setSelectionRange(i.value.length, i.value.length); });
@@ -61,8 +80,29 @@ function draw(el) {
     const data = { ...o, steps }; delete data.id;
     try { await store.save('packs', o.id, data); } catch (e) { toast(saveErr(e)); draw(el); }
   }));
+  // 勾選：一起標包裝中、導入豐餘標籤
+  el.querySelectorAll('[data-sel]').forEach(cb => cb.addEventListener('change', () => { cb.checked ? ui.sel.add(cb.dataset.sel) : ui.sel.delete(cb.dataset.sel); draw(el); }));
+  el.querySelectorAll('[data-selall]').forEach(cb => { cb.addEventListener('click', ev => ev.stopPropagation()); cb.addEventListener('change', () => { for (const o of list) if (cn(o) === cb.dataset.selall) cb.checked ? ui.sel.add(o.id) : ui.sel.delete(o.id); draw(el); }); });
+  const picked = () => list.filter(o => ui.sel.has(o.id));
+  $('#pkSelNone', el)?.addEventListener('click', () => { ui.sel.clear(); draw(el); });
+  $('#pkSelPack', el)?.addEventListener('click', async () => {
+    const ps = picked().filter(o => !(o.steps || {}).pack); if (!ps.length) return toast('勾的這幾筆都已經是包裝中了');
+    try { await store.batch(ps.map(o => { const data = { ...o, steps: { ...(o.steps || {}), pack: true } }; delete data.id; return { col: 'packs', id: o.id, data }; })); } catch (e) { return toast(saveErr(e)); }
+    store.log('包裝螺絲', `${ps.length} 筆一起標成包裝中`); toast(`${ps.length} 筆已標成包裝中`);
+  });
+  $('#pkSelLbl', el)?.addEventListener('click', async () => {
+    const ps = picked(); const bad = ps.filter(o => !o.gid || !store.get('goods', o.gid)); const ok = ps.filter(o => !bad.includes(o)); if (!ok.length) return toast('勾的這幾筆都沒有對到商品，不能印豐餘標籤');
+    const have = store.list('labels').filter(x => x.type === 'fy'); const dupN = ok.filter(o => have.some(x => x.packId === o.id)).length;
+    if (!await confirm(`把 ${ok.length} 筆導入「標籤列印 › 豐餘標籤」？${bad.length ? `\n（另外 ${bad.length} 筆沒有對到商品，略過）` : ''}${dupN ? `\n其中 ${dupN} 筆之前導入過、還在清單裡，會再加一次。` : ''}\n\n導入後在那一頁確認單重、每包數量，再按列印。`, { ok: '導入' })) return;
+    const ops = ok.map(o => { const g = store.get('goods', o.gid); const po = (/採購單\s*([0-9A-Za-z\-]+)/.exec(String(o.note || '')) || [])[1] || '';
+      return { col: 'labels', id: uid('L'), data: { type: 'fy', gid: o.gid, billNo: '', packId: o.id, name: g.name, pn: String(g.spec || ''), spec: lblNum(g.name), po, qty: String(Math.round(parseFloat(String(o.qty).replace(/,/g, '')) || 0)), wt: g.wt || '', pack: g.pack || '', at: Date.now() } }; });
+    try { await store.batch(ops); } catch (e) { return toast('導入失敗：' + (e.message || e)); }
+    store.log('標籤', `包裝螺絲排程 ${ok.length} 筆導入豐餘標籤`); ui.sel.clear(); toast(`已導入 ${ok.length} 筆豐餘標籤`); location.hash = '#labels/fy';
+  });
+  el.querySelectorAll('[data-grp]').forEach(tr => tr.addEventListener('click', () => { const c = tr.dataset.grp; ui.grp.has(c) ? ui.grp.delete(c) : ui.grp.add(c); draw(el); }));
   el.querySelectorAll('[data-edit]').forEach(b => b.addEventListener('click', () => editPack(list[+b.dataset.edit])));
   bindStockBtns(el, () => draw(el));
+  $('#pkImp', el)?.addEventListener('click', () => importPacks());
   el.querySelectorAll('[data-bom]').forEach(b => b.addEventListener('click', () => showBom(list[+b.dataset.bom])));
   el.querySelectorAll('[data-ghist]').forEach(b => b.addEventListener('click', () => { const o = list[+b.dataset.ghist]; if (!o?.gid) return; o.cid && store.get('contacts', o.cid) ? lineHistory(o.gid, o.cid) : goodsHistory(o.gid, 'S'); }));
 }
