@@ -14,7 +14,7 @@
   python tools/e2e_test.py              # 全部測
   python tools/e2e_test.py --only sales,stock --headed   # 只測某些頁面、看得到瀏覽器
 """
-import argparse, datetime, hashlib, html, json, os, secrets, shutil, socket, sqlite3, subprocess, sys, tempfile, time
+import argparse, atexit, datetime, gc, hashlib, html, json, os, secrets, shutil, socket, sqlite3, subprocess, sys, tempfile, time
 from pathlib import Path
 from urllib.parse import urlparse
 
@@ -28,6 +28,35 @@ DANGER = ('寄', '送出', '傳真', '發送', '刪除', '作廢', '重新啟動
 NEW_BTN = ('新增', '開單', '新單', '建立')
 
 # ---------- 測試資料與測試主機 ----------
+# 這支程式建立的測試主機、暫存資料夾。Python 結束時（正常或出錯）由 _cleanup_all 收掉，
+# 所以臨時寫的測試程式只要用 make_data／start_server，忘了清也不會留下暫存。
+# 要保留暫存（除錯）：結束前呼叫 cleanup(srv, data, keep=True)。程式被強制結束時來不及清。
+_SRVS, _DIRS = [], []
+
+@atexit.register
+def _cleanup_all():
+    for p in list(_SRVS):
+        try: stop_server(p)
+        except Exception as e: print(f'注意：關閉測試主機失敗（PID {p.pid}）：{e}', file=sys.stderr, flush=True)
+    _close_dbs()
+    for d in list(_DIRS): remove_data(d)
+
+def _close_dbs():
+    """測試程式自己用 sqlite3 開複本、沒有 close 的話，檔案會被占用、刪不掉。
+    只關資料庫檔在本次暫存資料夾裡的連線，別的資料庫（例如唯讀開的正式資料）不動。"""
+    dirs = {d.resolve() for d in _DIRS}
+    if not dirs: return
+    objs = gc.get_objects()
+    curs = [o for o in objs if issubclass(type(o), sqlite3.Cursor)]
+    for con in [o for o in objs if issubclass(type(o), sqlite3.Connection)]:
+        try:
+            files = [r[2] for r in con.execute('PRAGMA database_list').fetchall() if r[2]]
+            if not files or not all(Path(f).resolve().parent in dirs for f in files): continue
+            for c in curs:   # 查詢還沒讀完的話，只關連線 SQLite 還是會占用檔案
+                if c.connection is con: c.close()
+            con.close()
+        except (sqlite3.Error, AttributeError): pass   # 已經關掉、沒初始化完，或是別的執行緒開的
+
 def stop_server(p):
     """關掉測試主機並等它真的結束（Windows 上沒結束的話，資料庫檔案會被占用、刪不掉）"""
     if not p or p.poll() is not None: return
@@ -43,22 +72,25 @@ def remove_data(data):
     if not data: return True
     err = None
     for i in range(10):
-        try: shutil.rmtree(data); return True
-        except FileNotFoundError:
-            if not Path(data).exists(): return True
+        try: shutil.rmtree(data)
         except OSError as e: err = e
+        if not Path(data).exists(): _forget(data); return True
         if i < 9: time.sleep(0.5)
     print(f'注意：暫存資料夾刪不掉，請手動刪除：{data}（{err}）', file=sys.stderr, flush=True)
     return False
 
+def _forget(data):
+    if data and Path(data) in _DIRS: _DIRS.remove(Path(data))
+
 def cleanup(srv, data, keep=False):
-    """測試結束一定要呼叫（放在 finally）：先關測試主機，再刪暫存資料"""
+    """先關測試主機，再刪暫存資料（放在 finally）；keep=True 保留暫存資料，程式結束時也不刪"""
+    if keep: _forget(data)
     try: stop_server(srv)
     finally:
         if not keep: remove_data(data)
 
 def make_data(src_db: Path) -> Path:
-    tmp = Path(tempfile.mkdtemp(prefix='zr_e2e_'))
+    tmp = Path(tempfile.mkdtemp(prefix='zr_e2e_')); _DIRS.append(tmp)
     try: return _fill_data(tmp, src_db)
     except BaseException:   # 做到一半失敗或按 Ctrl+C：呼叫的人還拿不到路徑，在這裡刪
         remove_data(tmp); raise
@@ -101,6 +133,7 @@ def start_server(data: Path, port: int):
     with open(logf, 'w', encoding='utf-8') as log:   # 子程序有自己的一份，這邊開完就關，不然 server.log 刪不掉
         p = subprocess.Popen([PY, str(ROOT / 'server' / 'app.py'), '--port', str(port), '--host', '127.0.0.1', '--data', str(data)],
                              cwd=str(ROOT), env=env, stdout=log, stderr=subprocess.STDOUT)
+    _SRVS.append(p)
     def tail():   # 暫存資料夾會刪掉，錯誤訊息直接帶 log 最後幾行
         try: return '\n' + logf.read_text(encoding='utf-8', errors='replace')[-2000:]
         except OSError: return ''
