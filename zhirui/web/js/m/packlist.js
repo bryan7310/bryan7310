@@ -18,6 +18,9 @@ const cn = o => o.cid ? cshort(o.cid) : (o.cust || '');
 const g = o => o.gid ? store.get('goods', o.gid) : null;
 const pname = o => g(o)?.name || o.prod || '';
 const ckey = o => cn(o) || '（沒填客戶）';
+/** 排序、顯示用的料號：客料號 → 我們的料號；沒有對到商品的排最後 */
+const pno = o => { const x = g(o); return x ? String(x.spec || x.code || '') : '\uffff' + pname(o); };
+const pnoTxt = o => { const x = g(o); return x ? String(x.spec || x.code || '') : ''; };
 /** 已經包了多少（登記紀錄加總） */
 export const packedQty = o => (o.logs || []).reduce((a, l) => a + num(l.qty), 0);
 /** 登記時間顯示：11/28 14:05 */
@@ -36,7 +39,8 @@ const tabList = () => store.list('packs').filter(o => (ui.tab === 'active') === 
 function rows() {
   const all = tabList(); const q = qTerms(ui.q);
   const list = all.filter(o => (!ui.cust || ckey(o) === ui.cust) && (!q.length || matchQ([cn(o), o.cust, pname(o), g(o)?.code, g(o)?.alias, o.note].join(' '), q)));
-  if (ui.tab === 'active') list.sort((a, b) => (a.due || '9').localeCompare(b.due || '9') || (a.date || '').localeCompare(b.date || ''));
+  // 要包裝：照料號由小到大排（客料號優先，例如豐餘 AH1-00001；沒有客料號用我們的料號），同料號再照預交日期（2026-11-30 使用者要的）
+  if (ui.tab === 'active') list.sort((a, b) => pno(a).localeCompare(pno(b), 'zh-Hant', { numeric: true }) || (a.due || '9').localeCompare(b.due || '9') || (a.date || '').localeCompare(b.date || ''));
   else list.sort((a, b) => ((b.steps || {}).doneTime || (b.steps || {}).doneAt || '').localeCompare((a.steps || {}).doneTime || (a.steps || {}).doneAt || ''));
   return ui.tab === 'active' ? list : list.slice(0, 40);
 }
@@ -49,7 +53,7 @@ function listHtml(list) {
     const pct = need > 0 ? Math.min(100, Math.round(got / need * 100)) : 0; const logs = o.logs || []; const todayQ = logs.filter(l => l.date === today()).reduce((a, l) => a + num(l.qty), 0);
     const u = esc(o.unit || '');
     const ex = ui.exp.has(o.id);
-    const head = `<button type="button" class="pkhead" data-a="exp" aria-expanded="${ex}"><span class="pkhd-d"><b>${o.due ? esc(slash(o.due).slice(5)) : '—'}</b>${tag}</span><span class="pkhd-n">${esc(pname(o))}</span><span class="pkhd-q"><b>${esc(need ? fmtQ(need) : o.qty || '')}</b> ${u}${got > 0 && !st.done ? `<small>已包 ${fmtQ(got)}</small>` : ''}</span><span class="pkhd-c" aria-hidden="true">${ex ? '▴' : '▾'}</span></button>`;
+    const head = `<button type="button" class="pkhead" data-a="exp" aria-expanded="${ex}"><span class="pkhd-d"><b>${o.due ? esc(slash(o.due).slice(5)) : '—'}</b>${tag}</span><span class="pkhd-n">${esc(pname(o))}${pnoTxt(o) ? `<small>${esc(pnoTxt(o))}</small>` : ''}</span><span class="pkhd-q"><b>${esc(need ? fmtQ(need) : o.qty || '')}</b> ${u}${got > 0 && !st.done ? `<small>已包 ${fmtQ(got)}</small>` : ''}</span><span class="pkhd-c" aria-hidden="true">${ex ? '▴' : '▾'}</span></button>`;
     // 每一筆右邊都有「完成」勾選：不用展開就能勾（會問一次，把還沒登記的數量補登成今天包完）
     const chk = `<button type="button" class="pkchk ${st.done ? 'on' : ''}" data-a="${st.done ? 'undo' : 'done'}" aria-label="${st.done ? '取消完成' : '包裝完成'}"><b>${st.done ? '☑' : '☐'}</b><small>完成</small></button>`;
     if (!ex) return `<div class="card pkcard pkshut ${st.done ? 'done' : got > 0 || st.pack ? 'doing' : ''}" data-id="${esc(o.id)}">${head}${chk}</div>`;

@@ -424,7 +424,8 @@ body.pad .card { border: 1px solid var(--line); }
 .pkopen .pkhead { border-bottom: 1px dashed var(--line); }
 .pkhd-d { display: grid; justify-items: start; gap: 2px; }
 .pkhd-d b { font-size: 22px; font-variant-numeric: tabular-nums; }
-.pkhd-n { font-size: 18px; font-weight: 700; min-width: 0; overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.pkhd-n { font-size: 18px; font-weight: 700; min-width: 0; overflow-wrap: anywhere; }
+.pkhd-n small { display: block; font-size: 13px; font-weight: 600; color: var(--muted); font-variant-numeric: tabular-nums; }
 .pkhd-q { text-align: right; white-space: nowrap; font-size: 15px; }
 .pkhd-q b { font-size: 22px; font-variant-numeric: tabular-nums; }
 .pkhd-q small { display: block; color: var(--muted); font-size: 12px; }
