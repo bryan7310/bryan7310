@@ -3,7 +3,7 @@
 import { esc, fmt, fmtQ, today, uid, ls, qTerms, matchQ, slash, addDays } from '../core/util.js';
 import { api } from '../core/api.js';
 import { store } from '../core/store.js';
-import { calc, totals, lineAmt, nextNo, cdisp, cname, suppliers, customers, gname, unitFactor, lastSale, unitPrice } from '../core/calc.js';
+import { calc, totals, lineAmt, nextNo, cdisp, cname, suppliers, customers, gname, unitFactor, lastSale, unitPrice, defWh } from '../core/calc.js';
 import { queueFax, faxDial, isTaichung, faxHistory, faxDoc } from '../modules/faxes.js';
 import { scanQR } from '../core/qr.js';
 import { search, findByCode } from './stock.js';
@@ -13,6 +13,8 @@ import { billHit } from './bill.js';
 const KINDS = {
   po: { id: 'po', type: 'PO', name: '採購單', party: 'S', pl: '廠商', dk: 'deliv', dl: '希望交期', dd: 7, key: 'zr.m.po', desk: '採購進貨', msg: '敬請依採購單內容安排交貨，收到後請簽回確認，謝謝。' },
   rfq: { id: 'rfq', type: 'RFQ', name: '詢價單', party: 'S', pl: '廠商', dk: 'deliv', dl: '希望交期', dd: 7, key: 'zr.m.rfq', desk: '報價詢價', msg: '敬請回覆單價及交期，謝謝。' },
+  // 進貨單（2026-11-30 加）：貨到了在手機登記，存檔就加庫存；不傳真、不存 PDF；修改、刪除牽涉庫存和應付，請到電腦版做
+  pur: { id: 'pur', type: 'PUR', name: '進貨單', party: 'S', pl: '廠商', dk: '', dl: '', dd: 0, key: 'zr.m.pur', desk: '採購進貨', msg: '', nofax: true },
   quo: { id: 'quo', type: 'QUO', name: '報價單', party: 'C', pl: '客戶', dk: 'valid', dl: '有效期限', dd: 30, key: 'zr.m.quo', desk: '報價詢價', msg: '報價如附，敬請參考，謝謝。' },
 };
 const kindOf = type => Object.values(KINDS).find(k => k.type === type) || KINDS.po;
@@ -22,7 +24,7 @@ const ST = {}; const S = () => ST[K.id] || (ST[K.id] = { cur: null, last: '', q:
 export const draftLines = kind => (ls.get(KINDS[kind].key, null)?.lines || []).length;
 const toast = msg => { const t = document.getElementById('toast'); t.textContent = msg; t.hidden = false; clearTimeout(toast.t); toast.t = setTimeout(() => t.hidden = true, 2800); };
 const p4 = n => (Math.round((+n || 0) * 10000) / 10000).toLocaleString('zh-TW', { maximumFractionDigits: 4 });
-const blank = () => ({ cid: '', date: today(), deliv: addDays(today(), K.dd), tax: false, note: '', attn: '', lines: [] });
+const blank = () => ({ cid: '', date: today(), deliv: K.dk ? addDays(today(), K.dd) : '', tax: false, note: '', attn: '', lines: [] });
 const load = () => { const t = S(); if (!t.cur) { const x = ls.get(K.key, null); t.cur = x && Array.isArray(x.lines) ? { ...blank(), ...x } : blank(); } return t.cur; };
 const keep = () => ls.set(K.key, S().cur);
 
@@ -82,9 +84,9 @@ export function poPage(view, sub, arg, kind) {
     <div class="card list">
       <a href="#" id="ps"><span>${K.pl}</span><span class="go">${c ? `<b>${esc(cdisp(c))}</b>` : '<span class="muted">請選擇</span>'} ›</span></a>
       <div class="row"><span>日期</span><input type="date" id="pdt" class="inl" value="${esc(e.date)}"></div>
-      <div class="row"><span>${K.dl}</span><input type="date" id="pdv" class="inl" value="${esc(e.deliv)}"></div>
+      ${K.nofax ? '' : `<div class="row"><span>${K.dl}</span><input type="date" id="pdv" class="inl" value="${esc(e.deliv)}"></div>
       <div class="row"><span>聯絡人</span><input id="pat" class="inl" value="${esc(e.attn)}" placeholder="${esc(c?.person || '選填')}"></div>
-      <div class="row"><span>傳真號碼</span><span class="go">${c ? (c.fax ? `${esc(c.fax)}<small class="muted">　撥 ${esc(faxDial(c, c.fax))}${isTaichung(c) ? '（台中去掉 04）' : ''}</small>` : '<span class="bad">' + K.pl + '資料沒有傳真</span>') : '—'}</span></div>
+      <div class="row"><span>傳真號碼</span><span class="go">${c ? (c.fax ? `${esc(c.fax)}<small class="muted">　撥 ${esc(faxDial(c, c.fax))}${isTaichung(c) ? '（台中去掉 04）' : ''}</small>` : '<span class="bad">' + K.pl + '資料沒有傳真</span>') : '—'}</span></div>`}
     </div>
     <div class="sec">品項 ${e.lines.length ? `<span class="muted">${e.lines.length} 項</span>` : ''}</div>
     <div id="pl">${e.lines.map((l, i) => lineCard(l, i)).join('')}</div>
@@ -92,8 +94,9 @@ export function poPage(view, sub, arg, kind) {
     ${K.type === 'RFQ' ? '' : '<div class="card list" id="ptot"></div>'}
     <div class="sec">備註</div><div class="card"><textarea id="pnote" rows="2" placeholder="選填，會印在${K.name}上">${esc(e.note)}</textarea></div>
     <div id="perr" class="err"></div>
-    <div class="acts"><button class="btn ghost" id="psave">${e.editId ? '儲存修改' : '儲存'}</button><button class="btn" id="pfax">${e.editId ? '儲存並重新傳真' : '存並傳真'}</button></div>
-    <p><button class="btn ghost" id="ppdf">${e.editId ? '儲存並存成 PDF' : '存成 PDF'}</button></p>
+    ${K.nofax ? `<div class="note" style="text-align:left">存檔後庫存會馬上增加，電腦版「${K.desk}」看得到。要修改或刪除請到電腦版。</div><div class="acts"><button class="btn" id="psave">儲存進貨單（加庫存）</button></div>`
+      : `<div class="acts"><button class="btn ghost" id="psave">${e.editId ? '儲存修改' : '儲存'}</button><button class="btn" id="pfax">${e.editId ? '儲存並重新傳真' : '存並傳真'}</button></div>
+    <p><button class="btn ghost" id="ppdf">${e.editId ? '儲存並存成 PDF' : '存成 PDF'}</button></p>`}
     ${!e.editId && (e.lines.length || e.cid) ? '<p><button class="btn ghost danger" id="pclr">清除這張</button></p>' : ''}
     <div class="sec" id="recSec">最近的${K.name}</div>
     <div class="search"><input type="search" id="prq" placeholder="關鍵字：${K.pl}、單號、日期、品名" value="${esc(S().q)}" autocomplete="off" autocorrect="off" autocapitalize="off" enterkeyhint="search"></div>
@@ -103,8 +106,8 @@ export function poPage(view, sub, arg, kind) {
   $('#jrec')?.addEventListener('click', () => view.querySelector('#recSec')?.scrollIntoView({ behavior: 'smooth', block: 'start' }));   // 跳到下面的最近清單
   $('#ps').onclick = ev => { ev.preventDefault(); pickSupplier(id => { e.cid = id; const s = store.get('contacts', id); e.attn = s?.person || ''; e.lines.forEach(l => { if (l.ap || l.price === '') priceFor(l, e.cid); }); keep(); redraw(); }); };
   $('#pdt').onchange = ev => { e.date = ev.target.value || today(); keep(); };
-  $('#pdv').onchange = ev => { e.deliv = ev.target.value; keep(); };
-  $('#pat').oninput = ev => { e.attn = ev.target.value; keep(); };
+  if ($('#pdv')) $('#pdv').onchange = ev => { e.deliv = ev.target.value; keep(); };
+  if ($('#pat')) $('#pat').oninput = ev => { e.attn = ev.target.value; keep(); };
   $('#pnote').oninput = ev => { e.note = ev.target.value; keep(); };
   $('#prq').oninput = ev => { S().q = ev.target.value; $('#prec').innerHTML = recentHtml(); };
   $('#padd').onclick = () => pickGoods(redraw);
@@ -113,8 +116,8 @@ export function poPage(view, sub, arg, kind) {
   pl.addEventListener('input', ev => { const i = +ev.target.closest('[data-i]')?.dataset.i; const l = e.lines[i]; if (!l) return; if (ev.target.dataset.f === 'qty') l.qty = ev.target.value; if (ev.target.dataset.f === 'price') { l.price = ev.target.value; l.ap = false; } keep(); const a = pl.querySelector(`[data-i="${i}"] .amt`); if (a) a.textContent = fmt(lineAmt(l)); drawTot(view); });
   pl.addEventListener('click', ev => { const b = ev.target.closest('[data-del]'); if (!b) return; e.lines.splice(+b.dataset.del, 1); keep(); redraw(); });
   $('#psave').onclick = () => savePO(view, false);
-  $('#pfax').onclick = () => savePO(view, true);
-  $('#ppdf').onclick = () => savePO(view, false, true);
+  if ($('#pfax')) $('#pfax').onclick = () => savePO(view, true);
+  if ($('#ppdf')) $('#ppdf').onclick = () => savePO(view, false, true);
   $('#pcancel')?.addEventListener('click', () => { const id = e.editId; S().cur = blank(); keep(); location.hash = '#' + K.id + '/v/' + encodeURIComponent(id); });
   $('#pclr')?.addEventListener('click', () => { if (!window.confirm('清除這張' + K.name + '（還沒存的內容）？')) return; S().cur = blank(); keep(); redraw(); });
   bindCard(view);
@@ -138,10 +141,15 @@ async function savePO(view, fax, pdf) {
   if (msg) { err.textContent = msg; toast(msg); return; }
   if (e.editId) return saveEdit(view, e, c, fax, pdf);
   if (fax && !window.confirm(`確定要傳真給 ${cname(c.id)}？\n傳真號碼：${faxDial(c, c.fax)}\n傳出去就收不回來。`)) return;
+  if (K.type === 'PUR') {
+    const t0 = totals(docOf(e)); const noP = ls2.filter(l => !(+l.price > 0)).length;
+    if (!window.confirm(`確定存成進貨單？\n${cname(c.id)}・${ls2.length} 項・${fmt(t0.total)} 元${e.tax ? '（含稅）' : ''}\n存檔後庫存會馬上增加。${noP ? `\n\n注意：有 ${noP} 項沒有填單價。` : ''}`)) return;
+  }
   err.textContent = ''; view.querySelectorAll('.acts button, #ppdf').forEach(b => b.disabled = true);
   const d = docOf(e); const no = nextNo(K.type, e.date); const id = uid('b');
   const doc = { type: K.type, no, date: e.date, note: e.note || '', createdAt: Date.now(), updatedAt: Date.now(), cid: e.cid, lines: d.lines, disc: 0, tax: !!e.tax, createdBy: store.user.id };
-  if (e.attn) doc.attn = e.attn; if (e.deliv) doc[K.dk] = e.deliv;
+  if (e.attn) doc.attn = e.attn; if (e.deliv && K.dk) doc[K.dk] = e.deliv;
+  if (K.type === 'PUR') { doc.wid = defWh()?.id || ''; doc.paid = 0; doc.aid = store.list('accounts')[0]?.id || ''; }   // 跟電腦版、拍照辨識建的進貨單一樣：進預設倉庫、還沒付款
   try { await store.save('bills', id, doc); } catch (x) { toast('存檔失敗：' + x.message); view.querySelectorAll('.acts button, #ppdf').forEach(b => b.disabled = false); return; }
   store.log('新增', `${K.name} ${no}｜${cname(doc.cid)}｜${fmt(totals(doc).total)} 元（手機）`);
   S().last = id; S().cur = blank(); keep();
@@ -191,13 +199,16 @@ export async function savePdf(b) {
 // 傳真狀態：最新一筆傳真工作
 const lastJob = b => { const f = faxHistory(b).filter(x => x.job && store.get('faxjobs', x.job)).slice(-1)[0]; return f ? store.get('faxjobs', f.job) : null; };
 const hm = iso => { const d = new Date(iso); return isNaN(d) ? '' : `${d.getMonth() + 1}/${d.getDate()} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
-const recentHtml = () => store.list('bills').filter(b => b.type === K.type && billHit(b, S().q)).sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0)).slice(0, S().q.trim() ? 50 : 8).map(b => `<a href="#${K.id}/v/${encodeURIComponent(b.id)}"><div class="gm"><b>${esc(cname(b.cid))}</b><small>${esc(b.no)}・${esc(slash(b.date))}・${fmt(totals(b).total)} 元</small></div><span class="go">${faxTag(b)} ›</span></a>`).join('') || `<div class="row muted">${S().q.trim() ? '找不到符合的' + K.name : '還沒有' + K.name}</div>`;
+const recentHtml = () => store.list('bills').filter(b => b.type === K.type && !b.hist && billHit(b, S().q)).sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0)).slice(0, S().q.trim() ? 50 : 8).map(b => `<a href="#${K.id}/v/${encodeURIComponent(b.id)}"><div class="gm"><b>${esc(cname(b.cid))}</b><small>${esc(b.no)}・${esc(slash(b.date))}・${fmt(totals(b).total)} 元</small></div><span class="go">${faxTag(b)} ›</span></a>`).join('') || `<div class="row muted">${S().q.trim() ? '找不到符合的' + K.name : '還沒有' + K.name}</div>`;
 function faxTag(b) {
+  if (K.nofax) return '';
   const j = lastJob(b); if (!j) return faxHistory(b).length ? '<small class="muted">已手動傳真</small>' : '<small class="muted">未傳真</small>';
   return j.status === 'sent' ? `<small class="good">已傳真 ${hm(j.doneAt || j.at)}</small>` : j.status === 'failed' ? '<small class="bad">傳真失敗</small>' : '<small class="warn">傳真中…</small>';
 }
 function poCard(b) {
-  if (!b) return ''; const j = lastJob(b);
+  if (!b) return '';
+  if (K.nofax) return `<div class="card sent" data-po="${b.id}"><b>${K.name} ${esc(b.no)}</b><small>${esc(cname(b.cid))}・${fmt(totals(b).total)} 元・電腦版「${K.desk}」看得到</small><div class="pst done">已存，庫存已增加</div></div>`;
+  const j = lastJob(b);
   const st = !j ? '<div class="pst">還沒傳真</div>' : j.status === 'sent' ? `<div class="pst done">已傳真 ${hm(j.doneAt || j.at)}<small>${esc(j.msg || '')}</small></div>` : j.status === 'failed' ? `<div class="pst failed">失敗<small>${esc(j.msg || '')}</small></div>` : `<div class="pst queued">${j.status === 'sending' ? '傳送中…' : '排隊中，等傳真小幫手'}</div>`;
   return `<div class="card sent" data-po="${b.id}"><b>${K.name} ${esc(b.no)}</b><small>${esc(cname(b.cid))}・${fmt(totals(b).total)} 元・電腦版「${K.desk}」看得到</small>${st}
     ${!j || j.status === 'failed' ? `<button class="btn ghost" data-refax="${b.id}">${j ? '重試傳真' : '傳真這張'}</button>` : ''}<button class="btn ghost" data-pdf="${b.id}">存成 PDF</button><div class="note" data-fh></div></div>`;
@@ -221,14 +232,14 @@ export function onPOChange(view, ch) {
 function poView(view, id) {
   const b = store.get('bills', id); if (!b) { view.innerHTML = '<div class="hd"><a class="back" href="#' + K.id + '">‹ ' + K.name + '</a></div><div class="card ph"><b>找不到這張' + K.name + '</b></div>'; return; }
   const t = totals(b);
-  view.innerHTML = `<div class="hd"><a class="back" href="#${K.id}">‹ ${K.name}</a><span class="sp"></span><button class="chip" id="pedit">修改</button></div>${poCard(b)}
+  view.innerHTML = `<div class="hd"><a class="back" href="#${K.id}">‹ ${K.name}</a><span class="sp"></span>${K.nofax ? '' : '<button class="chip" id="pedit">修改</button>'}</div>${poCard(b)}
     <div class="card list"><div class="row"><span>日期</span><span class="go">${esc(slash(b.date))}</span></div>${b[K.dk] ? `<div class="row"><span>${K.dl}</span><span class="go">${esc(slash(b[K.dk]))}</span></div>` : ''}${b.attn ? `<div class="row"><span>聯絡人</span><span class="go">${esc(b.attn)}</span></div>` : ''}</div>
     <div class="sec">品項</div><div class="card list">${(b.lines || []).filter(l => l.gid || l.n).map(l => `<div class="row"><div class="gm"><b>${esc(l.gid ? gname(l.gid, b.type) : l.n)}</b><small>${fmtQ(l.qty)} ${esc(l.u || store.get('goods', l.gid)?.unit || '')} × ${p4(l.price)}</small></div><span class="go">${fmt(lineAmt(l))}</span></div>`).join('')}
       <div class="row"><span>小計</span><span class="go">${fmt(t.net)}</span></div>${b.tax ? `<div class="row"><span>稅</span><span class="go">${fmt(t.tax)}</span></div>` : ''}<div class="row"><b>總計</b><span class="go"><b>${fmt(t.total)}</b></span></div></div>
     ${b.note ? `<div class="sec">備註</div><div class="card"><div class="row">${esc(b.note)}</div></div>` : ''}
-    <div class="sec">傳真紀錄</div><div class="card list">${faxHistory(b).reverse().map(f => { const j = f.job ? store.get('faxjobs', f.job) : null; return `<div class="row"><span>${esc(hm(f.at))}　${esc(f.to)}</span><span class="go">${j ? (j.status === 'sent' ? '<small class="good">已傳真</small>' : j.status === 'failed' ? `<small class="bad">失敗：${esc(j.msg || '')}</small>` : '<small class="warn">傳送中</small>') : '<small class="muted">手動</small>'}</span></div>`; }).join('') || '<div class="row muted">還沒傳真</div>'}</div>
+    ${K.nofax ? '<div class="note" style="text-align:left">要修改或刪除這張進貨單，請到電腦版「採購進貨」（會動到庫存和應付帳款）。</div>' : ''}<div ${K.nofax ? 'hidden' : ''}><div class="sec">傳真紀錄</div><div class="card list">${faxHistory(b).reverse().map(f => { const j = f.job ? store.get('faxjobs', f.job) : null; return `<div class="row"><span>${esc(hm(f.at))}　${esc(f.to)}</span><span class="go">${j ? (j.status === 'sent' ? '<small class="good">已傳真</small>' : j.status === 'failed' ? `<small class="bad">失敗：${esc(j.msg || '')}</small>` : '<small class="warn">傳送中</small>') : '<small class="muted">手動</small>'}</span></div>`; }).join('') || '<div class="row muted">還沒傳真</div>'}</div>
     <p><button class="btn ghost" id="pedit2">修改這張${K.name}</button></p>
-    <p><button class="btn ghost danger" id="pdel">刪除這張${K.name}</button></p>`;
+    <p><button class="btn ghost danger" id="pdel">刪除這張${K.name}</button></p></div>`;
   bindCard(view);
   view.querySelectorAll('#pedit, #pedit2').forEach(x => x.onclick = () => editPO(b));
   view.querySelector('#pdel').onclick = async () => {

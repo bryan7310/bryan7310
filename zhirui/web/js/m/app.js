@@ -39,6 +39,7 @@ const IC = {
   po: '<path d="M7 3h10v18H7z"/><path d="M10 7h4M10 11h4M10 15h2"/><path d="M4 8h3M4 12h3"/>',
   mail: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 6 9-6"/>',
   so: '<path d="M5 4h14v16H5z"/><path d="M8.5 9l1.5 1.5 3-3M8.5 15h7"/>',
+  pur: '<path d="M4 8l8-4 8 4v9l-8 4-8-4z"/><path d="M4 8l8 4 8-4M12 12v9"/><path d="M12 3v6M9.5 6.5L12 9l2.500-2.500"/>',
   fax: '<path d="M7 9V3h10v6"/><rect x="3" y="9" width="18" height="9" rx="2"/><path d="M7 14h10v7H7z"/>',
 };
 // 底部選單（固定 5 項）；還沒做好的頁先顯示「第 N 階段」，並提供電腦版連結
@@ -64,7 +65,7 @@ async function boot() {
   }
   bar.hidden = false;
   window.addEventListener('zr-nav', () => { if (cur === 'home') route(); });   // 傳真未讀數更新
-  store.subscribe(ch => { if (cur === 'home') route(); else if (cur === 'bill') onBillChange(view, ch); else if (cur === 'lbl') onLabelChange(view, ch); else if (['po', 'rfq', 'quo'].includes(cur)) onPOChange(view, ch); else if (cur === 'up') onUploadChange(view, ch); else if (cur === 'ar' && ['receivables', 'checks_in', 'bills'].some(c => ch.has(c))) route(); });
+  store.subscribe(ch => { if (cur === 'home') route(); else if (cur === 'bill') onBillChange(view, ch); else if (cur === 'lbl') onLabelChange(view, ch); else if (['po', 'rfq', 'quo', 'pur'].includes(cur)) onPOChange(view, ch); else if (cur === 'up') onUploadChange(view, ch); else if (cur === 'ar' && ['receivables', 'checks_in', 'bills'].some(c => ch.has(c))) route(); });
   window.addEventListener('hashchange', route);
   route();
   // 舊系統進貨單會影響成本（毛利），載入後重算一次，跟電腦版一致
@@ -93,7 +94,7 @@ function notBoss() {
 let cur = '';
 function route() {
   const parts = location.hash.replace(/^#\/?/, '').split('/'); const id = parts[0].split('?')[0] || 'home';
-  const tabOf = { g: 'stock', count: 'stock', rep: 'home', lbl: 'home', po: 'home', rfq: 'home', quo: 'home', bill: 'home', set: 'home', fax: 'home', so: 'home' };
+  const tabOf = { g: 'stock', count: 'stock', rep: 'home', lbl: 'home', po: 'home', rfq: 'home', quo: 'home', pur: 'home', bill: 'home', set: 'home', fax: 'home', so: 'home' };
   const t = TABS.find(x => x[0] === (tabOf[id] || id)) || TABS[0]; cur = tabOf[id] ? id : t[0];
   bar.innerHTML = TABS.map(([k, n, ic]) => `<a href="#${k}" class="${k === t[0] ? 'on' : ''}">${SVG(ic)}<span>${n}${k === 'em' && mailUnread() ? `（${mailUnread()}）` : ''}</span></a>`).join('');
   if (cur === 'home') home();
@@ -108,7 +109,7 @@ function route() {
   else if (cur === 'so') { soPage(view, parts[1], parts.slice(2).join('/')); window.scrollTo(0, 0); }
   else if (cur === 'em') { emailPage(view, parts[1], parts[2], parts[3]); window.scrollTo(0, 0); }
   else if (cur === 'fax') { faxPage(view, parts[1], parts.slice(2).join('/')); window.scrollTo(0, 0); }
-  else if (['po', 'rfq', 'quo'].includes(cur)) { poPage(view, parts[1], parts.slice(2).join('/'), cur); if (parts[1] === 'v') window.scrollTo(0, 0); }
+  else if (['po', 'rfq', 'quo', 'pur'].includes(cur)) { poPage(view, parts[1], parts.slice(2).join('/'), cur); if (parts[1] === 'v') window.scrollTo(0, 0); }
   else if (cur === 'g') { goodsPage(view, decodeURIComponent(parts.slice(1).join('/'))); window.scrollTo(0, 0); }
   else placeholder(t);
 }
@@ -184,7 +185,7 @@ function home() {
       <a href="#stock"><i>${SVG(IC.stock)}</i>查商品</a>
       <a href="#lbl"><i>${SVG(IC.tag)}</i>印標籤</a>
       <a href="#fax"><i>${SVG(IC.fax)}</i>收傳真${faxUnread() ? `（${faxUnread()}）` : ''}</a>
-      <a href="#so"><i>${SVG(IC.so)}</i>看訂單${soOpenCount() ? `（${soOpenCount()}）` : ''}</a>
+      <a href="#pur"><i>${SVG(IC.pur)}</i>進貨單${(n => n ? `（${n}）` : '')(draftLines('pur'))}</a>
     </div>
     <div class="sec">待處理</div>
     <div class="card list">${td.length ? td.map(([, txt, h]) => `<a href="${h}"><span class="dot"></span>${esc(txt)}<span class="go">›</span></a>`).join('') : '<div class="row muted">目前沒有需要處理的事 ✓</div>'}</div>
