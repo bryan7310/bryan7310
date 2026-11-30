@@ -153,7 +153,7 @@ function outPrint(title, css, bodyHtml, opts = {}) {
     const html = `<!doctype html><html lang="zh-Hant"><head><meta charset="utf-8"><title>${esc(title)}</title><style>${c2}</style></head><body>${b2}</body></html>`;
     const id = uid('pj');
     try {
-      await store.save('printjobs', id, { status: 'queued', no: title, what: title, printer, html, by: store.user.name, at: new Date().toISOString() });
+      await store.save('printjobs', id, { status: 'queued', no: title, what: title, printer, html, dpi: 'auto', by: store.user.name, at: new Date().toISOString() });   // dpi auto：列印小幫手照標籤機解析度轉圖，字比較清楚
       if (cfg().hostPrinter !== printer || rotOf(printer) !== rot) store.saveSetting('labels', { ...cfg(), hostPrinter: printer, hostRot: { ...(cfg().hostRot || {}), [printer]: rot } }).catch(() => {});
     } catch (e) { ev.target.disabled = false; return toast('送出失敗：' + (e.message || e)); }
     store.log('列印', `${title}${pages ? ` ${pages} 張` : ''}（電腦版，主機直接列印到 ${printer}）`);

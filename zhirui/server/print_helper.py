@@ -65,7 +65,7 @@ def html_to_pngs(html, work, dpi=180):
 
 
 # 依 PDF 頁面大小設定紙張（印表機已有相近尺寸的紙張就用它，否則自訂），從紙張左上角開始印
-PS_PRINT = r'''param([string]$Printer, [string]$List, [double]$Wmm, [double]$Hmm, [int]$Copies = 1, [string]$ToFile = '')
+PS_PRINT = r'''param([string]$Printer, [string]$List, [double]$Wmm, [double]$Hmm, [int]$Copies = 1, [string]$ToFile = '', [int]$Dpi = 0)
 Add-Type -AssemblyName System.Drawing
 $files = @(Get-Content -LiteralPath $List -Encoding UTF8 | Where-Object { $_ })
 $pd = New-Object System.Drawing.Printing.PrintDocument
@@ -86,8 +86,17 @@ $script:i = 0
 $pd.add_PrintPage({
   param($s, $e)
   $img = [System.Drawing.Image]::FromFile([string]$files[$script:i])
-  $x = - $e.PageSettings.HardMarginX; $y = - $e.PageSettings.HardMarginY
-  $e.Graphics.DrawImage($img, [single]$x, [single]$y, [single]$w, [single]$h)
+  if ($Dpi -gt 0 -and [Math]::Abs($e.Graphics.DpiX - $Dpi) -lt 1.5 -and [Math]::Abs($e.Graphics.DpiY - $Dpi) -lt 1.5) {
+    # 圖片已經照印表機的解析度轉好：一個點對一個點直接畫，不縮放（標籤機的字才不會有鋸齒）
+    $e.Graphics.PageUnit = [System.Drawing.GraphicsUnit]::Pixel
+    $e.Graphics.InterpolationMode = [System.Drawing.Drawing2D.InterpolationMode]::NearestNeighbor
+    $e.Graphics.PixelOffsetMode = [System.Drawing.Drawing2D.PixelOffsetMode]::Half
+    $px = [int][Math]::Round(- $e.PageSettings.HardMarginX / 100.0 * $e.Graphics.DpiX); $py = [int][Math]::Round(- $e.PageSettings.HardMarginY / 100.0 * $e.Graphics.DpiY)
+    $e.Graphics.DrawImage($img, (New-Object System.Drawing.Rectangle($px, $py, $img.Width, $img.Height)), 0, 0, $img.Width, $img.Height, [System.Drawing.GraphicsUnit]::Pixel)
+  } else {
+    $x = - $e.PageSettings.HardMarginX; $y = - $e.PageSettings.HardMarginY
+    $e.Graphics.DrawImage($img, [single]$x, [single]$y, [single]$w, [single]$h)
+  }
   $img.Dispose()
   $script:i++
   $e.HasMorePages = ($script:i -lt $files.Count)
@@ -95,6 +104,21 @@ $pd.add_PrintPage({
 $pd.Print()
 Write-Output ('PRINTED ' + $files.Count + ' paper=' + $paper.PaperName + ' ' + $paper.Width + 'x' + $paper.Height)
 '''
+
+
+def printer_dpi(printer):
+    """印表機的解析度（dpi）；查不到回 0。標籤機（203 dpi）照這個解析度轉圖，印出來才清楚"""
+    ps = ("Add-Type -AssemblyName System.Drawing; $d = New-Object System.Drawing.Printing.PrintDocument; $d.PrinterSettings.PrinterName = $env:ZR_PRINTER; "
+          "if ($d.PrinterSettings.IsValid) { $r = $d.DefaultPageSettings.PrinterResolution; Write-Output ('DPI ' + $r.X + ' ' + $r.Y) }")
+    try:
+        r = subprocess.run(['powershell', '-NoProfile', '-Command', ps], capture_output=True, timeout=40, creationflags=0x08000000, env=dict(os.environ, ZR_PRINTER=printer))
+        out = (r.stdout or b'').decode('utf-8', 'replace')
+        if 'DPI' in out:
+            x, y = [int(v) for v in out.split('DPI', 1)[1].split()[:2]]
+            return x if x == y else 0
+    except Exception:
+        pass
+    return 0
 
 
 class DOC_INFO_1(ctypes.Structure):
@@ -240,7 +264,12 @@ def print_job(job):
     if isinstance(job.get('texts'), dict) and job['texts'].get('pages'):   # 發票套印：文字直接印，比轉成圖片清楚
         return text_print(printer, job['texts'], job.get('copies') or 1)
     work = tempfile.mkdtemp(prefix='zrprint_')
-    pages = html_to_pngs(job.get('html') or '', work)
+    dpi = 0
+    if job.get('dpi') == 'auto' or job.get('type') == 'LABEL':   # 標籤：照標籤機的解析度轉圖、一點對一點印
+        dpi = printer_dpi(printer)
+        if not 150 <= dpi <= 600:
+            dpi = 0
+    pages = html_to_pngs(job.get('html') or '', work, dpi or 180)
     lst = os.path.join(work, 'pages.txt')
     with open(lst, 'w', encoding='utf-8-sig') as f:
         f.write('\n'.join(p[0] for p in pages))
@@ -249,7 +278,7 @@ def print_job(job):
         f.write(PS_PRINT)
     w, h = pages[0][1], pages[0][2]
     args = ['powershell', '-NoProfile', '-STA', '-ExecutionPolicy', 'Bypass', '-File', ps, '-Printer', printer, '-List', lst,
-            '-Wmm', '%.2f' % w, '-Hmm', '%.2f' % h, '-Copies', str(max(1, int(job.get('copies') or 1)))]
+            '-Wmm', '%.2f' % w, '-Hmm', '%.2f' % h, '-Copies', str(max(1, int(job.get('copies') or 1))), '-Dpi', str(dpi)]
     if TOFILE:
         args += ['-ToFile', TOFILE]
     r = subprocess.run(args, capture_output=True, timeout=180, creationflags=0x08000000)
@@ -257,7 +286,7 @@ def print_job(job):
     if r.returncode != 0 or 'PRINTED' not in out:
         err = (r.stderr or b'').decode('utf-8', 'replace').strip()
         raise RuntimeError(('找不到印表機：' + printer) if 'NO_PRINTER' in out else ('列印失敗：' + (out or err)[-200:]))
-    return '已印出 %d 頁（%s，紙張 %.0f×%.0f mm）%s' % (len(pages), printer, w, h, '（測試：印到檔案）' if TOFILE else '')
+    return '已印出 %d 頁（%s，紙張 %.0f×%.0f mm%s）%s' % (len(pages), printer, w, h, '，%d dpi 一點對一點' % dpi if dpi else '', '（測試：印到檔案）' if TOFILE else '')
 
 
 def make_pdf(html):
