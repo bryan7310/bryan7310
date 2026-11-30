@@ -28,3 +28,20 @@ export function packInfo(o) {
   const total = pack > 0 ? +(full * pack + (+tail || 0)).toPrecision(10) : need;
   return { wt, pack, tail, full, total, need };
 }
+
+/** 品名中的數字：「盤頭內六角單階螺絲4*10 耐落」→ 4*10（跟標籤列印 labels.js 的 lblNum 一樣，放這裡給 App 用） */
+function nameNum(name) {
+  const s = String(name || '').replace(/[＊×xX]/g, '*').replace(/／/g, '/');
+  const m = s.match(/\d+(?:\.\d+)?(?:\/\d+)?(?:-\d+(?:\/\d+)?)?(?:\s*\*\s*\d+(?:\.\d+)?(?:\/\d+)?(?:-\d+(?:\/\d+)?)?)+/);
+  if (m) return m[0].replace(/\s+/g, ''); const n = s.match(/\d+(?:\.\d+)?(?:\/\d+)?/); return n ? n[0] : '';
+}
+/** 排程備註裡的採購單號（匯入時寫成「採購單 3200086817」） */
+export const packPo = o => (/採購單\s*([0-9A-Za-z\-]+)/.exec(String(o?.note || '')) || [])[1] || '';
+/** 一筆豐餘標籤（labels 集合，type fy）的資料。mem：一筆排程，或合併一起包的幾筆（採購單號用預交日期最早那筆的，數量用合計） */
+export function fyLabelData(mem, gtail) {
+  const list = (Array.isArray(mem) ? mem : [mem]).slice().sort((a, b) => (a.due || '9').localeCompare(b.due || '9'));
+  const first = list[0]; const g = store.get('goods', first.gid); if (!g) return null;
+  const V = list.length > 1 ? { ...first, qty: String(list.reduce((a, o) => a + (parseFloat(String(o.qty ?? '').replace(/,/g, '')) || 0), 0)), tail: gtail ?? first.gtail } : first;
+  const P = packInfo(V);
+  return { type: 'fy', gid: first.gid, billNo: '', packId: first.id, packIds: list.map(o => o.id), name: g.name, pn: String(g.spec || ''), spec: nameNum(g.name), po: packPo(list.find(o => packPo(o)) || first), qty: String(Math.round(P.total || 0)), wt: P.wt || '', pack: P.pack || '', at: Date.now() };
+}

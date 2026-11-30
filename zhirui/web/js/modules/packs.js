@@ -5,11 +5,10 @@ import { $, esc, today, daysLeft, uid, qTerms, matchQ, slash, fmtQ } from '../co
 import { store } from '../core/store.js';
 import { toast, modal, confirm, tabs, combo, onSearch } from '../core/ui.js';
 import { customers, cshort, calc, goodsLabel } from '../core/calc.js';
-import { packBom, packInfo } from '../core/packbom.js';
+import { packBom, fyLabelData } from '../core/packbom.js';
 import { stockBtn, bindStockBtns } from './stockadj.js';
 import { lineHistory, goodsHistory } from './_bills.js';
 import { importPacks } from './packs_import.js';
-import { lblNum } from './labels.js';
 
 
 const SOON = 3;   // 幾天內到期算「快到了」
@@ -107,10 +106,9 @@ function draw(el) {
   });
   $('#pkSelLbl', el)?.addEventListener('click', async () => {
     const ps = picked(); const bad = ps.filter(o => !o.gid || !store.get('goods', o.gid)); const ok = ps.filter(o => !bad.includes(o)); if (!ok.length) return toast('勾的這幾筆都沒有對到商品，不能印豐餘標籤');
-    const have = store.list('labels').filter(x => x.type === 'fy'); const dupN = ok.filter(o => have.some(x => x.packId === o.id)).length;
+    const have = store.list('labels').filter(x => x.type === 'fy'); const dupN = ok.filter(o => have.some(x => x.packId === o.id || (x.packIds || []).includes(o.id))).length;
     if (!await confirm(`把 ${ok.length} 筆導入「標籤列印 › 豐餘標籤」？${bad.length ? `\n（另外 ${bad.length} 筆沒有對到商品，略過）` : ''}${dupN ? `\n其中 ${dupN} 筆之前導入過、還在清單裡，會再加一次。` : ''}\n\n導入後在那一頁確認單重、每包數量，再按列印。`, { ok: '導入' })) return;
-    const ops = ok.map(o => { const g = store.get('goods', o.gid); const po = (/採購單\s*([0-9A-Za-z\-]+)/.exec(String(o.note || '')) || [])[1] || '';
-      return { col: 'labels', id: uid('L'), data: { type: 'fy', gid: o.gid, billNo: '', packId: o.id, name: g.name, pn: String(g.spec || ''), spec: lblNum(g.name), po, qty: String(Math.round(packInfo(o).total || 0)), wt: packInfo(o).wt || '', pack: packInfo(o).pack || '', at: Date.now() } }; });   // 單重、每包數量、尾數：現場在 App／平板改過的優先
+    const ops = ok.map(o => ({ col: 'labels', id: uid('L'), data: fyLabelData(o) }));   // 單重、每包數量、尾數：現場在 App／平板改過的優先
     try { await store.batch(ops); } catch (e) { return toast('導入失敗：' + (e.message || e)); }
     store.log('標籤', `包裝螺絲排程 ${ok.length} 筆導入豐餘標籤`); ui.sel.clear(); toast(`已導入 ${ok.length} 筆豐餘標籤`); location.hash = '#labels/fy';
   });
