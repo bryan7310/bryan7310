@@ -177,6 +177,7 @@ export function goodsPage(view, gid) {
       <div class="row"><b>合計</b><span class="go"><b>${C.stock[g.id] ? fmtQ(t) : '—'}</b> ${esc(g.unit || '')} ${stockTag(C, g)}</span></div>
       ${+g.safety > 0 ? `<div class="row muted"><span>安全庫存</span><span class="go">${fmtQ(g.safety)}</span></div>` : ''}${C.stock[g.id] ? '' : '<div class="row muted">新平台還沒有這項的進出貨紀錄</div>'}</div>
     <p><button class="btn ghost" id="adj">盤點庫存（修改數量）</button></p>
+    <div class="btn2" style="margin-bottom:10px"><button class="btn ghost" id="hOut">歷史出貨</button><button class="btn ghost" id="hIn">歷史進貨</button></div>
     <div class="btn2"><button class="btn ghost" id="ged">修改商品資料</button><button class="btn ghost" id="gcp">複製成新商品</button></div>
     <div class="sec">價格（每 ${esc(g.unit || '單位')}）</div>
     <div class="card list">
@@ -198,6 +199,8 @@ export function goodsPage(view, gid) {
     `;
   view.querySelector('#tobill').onclick = () => { addToBill(g.id); location.hash = '#bill'; };
   view.querySelector('#adj').onclick = () => adjustStock(g, () => goodsPage(view, gid));
+  view.querySelector('#hOut').onclick = () => histSheet(g, 'out');
+  view.querySelector('#hIn').onclick = () => histSheet(g, 'in');
   view.querySelector('#ged').onclick = () => editGoods('edit', g, () => goodsPage(view, g.id));
   view.querySelector('#gcp').onclick = () => editGoods('copy', g, id => { location.hash = '#g/' + encodeURIComponent(id); });
   view.querySelector('#pick')?.addEventListener('click', e => { e.preventDefault(); pickCustomer(() => goodsPage(view, gid)); });
@@ -217,6 +220,42 @@ export function goodsPage(view, gid) {
     const x = lp ? { price: lp.price, u: lp.u, rate: lp.rate, who: cdisp(c) } : rows[0] ? { ...rows[0], who: cdisp(C.ct[rows[0].cid]) || '' } : null;
     mg.innerHTML = x && cost ? `${margin(perBase(x.price, x.u, g, x.rate), cost.c)}<small class="muted">（${esc(x.who)} ${p2(x.price)}${x.u ? ' / ' + esc(x.u) : ''}）</small>` : '—';
   });
+}
+// ---------- 歷史出貨／進貨：這個商品每一次的日期、對象、數量、單價（新平台＋舊系統） ----------
+const HKIND = { out: { name: '出貨', types: ['SALE', 'SALE_RET'], who: '客戶' }, in: { name: '進貨', types: ['PUR', 'PUR_RET'], who: '供應商' } };
+function histSheet(g, tab) {
+  const C = calc(); const ui2 = { tab, n: 50, q: '' }; let old = null, err = '';
+  const el = document.createElement('div'); el.className = 'sheet';
+  const rowsOf = () => {
+    const K = HKIND[ui2.tab]; const rows = [], nos = new Set();
+    for (const b of store.list('bills')) { if (!K.types.includes(b.type)) continue; nos.add(b.type + '|' + b.no);
+      for (const l of b.lines || []) if (l.gid === g.id) rows.push({ type: b.type, date: b.date || '', no: b.no || '', cid: b.cid, qty: +l.qty || 0, price: +l.price || 0, u: l.u, rate: l.rate }); }
+    for (const x of old || []) if (K.types.includes(x.type) && !nos.has(x.type + '|' + x.no)) rows.push({ ...x, old: 1 });
+    return rows.sort((a, b) => String(b.date).localeCompare(String(a.date)) || String(b.no).localeCompare(String(a.no)));
+  };
+  const draw = () => {
+    const K = HKIND[ui2.tab]; const all = rowsOf(); const T = qTerms(ui2.q);
+    const L = T.length ? all.filter(x => matchQ([cdisp(C.ct[x.cid]) || '', x.no, slash(x.date), x.date].join(' '), T)) : all;
+    const base = x => (x.type.endsWith('_RET') ? -1 : 1) * x.qty * (x.u ? +x.rate || uRate(x.u, g) || 1 : 1);
+    const sum = L.reduce((a, x) => a + base(x), 0); const who = new Set(L.map(x => x.cid).filter(Boolean)).size;
+    const box = el.querySelector('#hbox');
+    el.querySelectorAll('[data-t]').forEach(b => b.classList.toggle('on', b.dataset.t === ui2.tab));
+    box.innerHTML = `<div class="note" style="text-align:left">${old ? '' : err ? '舊系統的紀錄沒載到（' + esc(err) + '），下面只有新平台的。' : '舊系統的紀錄載入中…'}${L.length ? `共 ${L.length} 筆・${who} 家${K.who}・合計 ${fmtQ(Math.round(sum * 1000) / 1000)} ${esc(g.unit || '')}${L.length ? `・${esc(slash(L[L.length - 1].date))} ～ ${esc(slash(L[0].date))}` : ''}` : ''}</div>
+      <div class="card list">${L.slice(0, ui2.n).map(x => `<div class="row"><div class="gm"><b>${esc(x.cid ? cdisp(C.ct[x.cid]) || '—' : '—')}</b><small>${esc(slash(x.date))}・${esc(x.no)}${x.type.endsWith('_RET') ? '・<span style="color:var(--bad,#e5484d)">退回</span>' : ''}${x.old ? '・舊系統' : ''}</small></div><span class="go" style="text-align:right"><b>${x.type.endsWith('_RET') ? '−' : ''}${fmtQ(x.qty)}</b> ${esc(x.u || g.unit || '')}<br><small class="muted">${x.price > 0 ? '單價 ' + p2(x.price) : '沒有單價'}</small></span></div>`).join('') || `<div class="row muted">${all.length ? '沒有符合的' : '沒有' + K.name + '紀錄'}</div>`}</div>
+      ${L.length > ui2.n ? `<p><button class="btn ghost" id="hmore" style="width:100%">再看 50 筆（還有 ${L.length - ui2.n} 筆）</button></p>` : ''}`;
+    const m = box.querySelector('#hmore'); if (m) m.onclick = () => { ui2.n += 50; draw(); };
+  };
+  el.innerHTML = `<div class="sheet-hd"><button class="link" data-x>關閉</button><b>歷史進貨／出貨</b><span style="width:40px"></span></div>
+    <div class="card"><b>${esc(g.name)}</b><div class="muted mono">${esc(g.code)}${g.spec ? '　' + esc(g.spec) : ''}</div></div>
+    <div class="chips seg" style="margin:10px 0"><button class="chip" data-t="out">出貨</button><button class="chip" data-t="in">進貨</button></div>
+    <input class="search" id="hq" type="search" placeholder="找客戶、供應商、單號、日期" autocomplete="off">
+    <div id="hbox"></div>`;
+  document.body.appendChild(el);
+  el.querySelector('[data-x]').onclick = () => el.remove();
+  el.querySelectorAll('[data-t]').forEach(b => b.onclick = () => { ui2.tab = b.dataset.t; ui2.n = 50; draw(); });
+  el.querySelector('#hq').oninput = e => { ui2.q = e.target.value; ui2.n = 50; draw(); };
+  draw();
+  api.histPrices(g.id, 20000).then(r => { old = r.rows || []; }).catch(e => { err = e.message || '連線失敗'; }).then(() => { if (el.isConnected) draw(); });
 }
 async function recentSales(box, g, C) {
   const rows = [];
