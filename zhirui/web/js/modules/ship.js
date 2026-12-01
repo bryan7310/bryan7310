@@ -262,19 +262,20 @@ export function shipFormat(cur) {
   });
 }
 
-// ---------- 從 Excel 匯入明細（客料號、數量、採購單號） ----------
+// ---------- 匯入豐餘 Excel（客料號、數量、採購單號；單重、出貨後庫存可填可不填，2026-12-01 使用者要的） ----------
+//   單重有填：這一行的單重用它，存檔時商品資料的單重也改成它（l.setWt）；出貨後庫存有填：帶到「盤點後庫存」（l.cnt），存檔時調整即時庫存
 export async function shipTemplateXlsx() {
   const XLSX = await loadXlsx();
-  const ws = XLSX.utils.aoa_to_sheet([['客料號', '數量', '採購單號'], ['AH1-00002', 20000, '3200086466'], ['AH1-00003', 30000, '3200086222']]);
-  const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, '出貨明細'); XLSX.writeFile(wb, '出貨明細匯入範本.xlsx');
+  const ws = XLSX.utils.aoa_to_sheet([['客料號', '數量', '採購單號', '單重', '出貨後庫存'], ['AH1-00002', 20000, '3200086466', 0.52, 35000], ['AH1-00003', 30000, '3200086222', '', '']]);
+  const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, '出貨明細'); XLSX.writeFile(wb, '豐餘出貨明細匯入範本.xlsx');
 }
 /** 讀 Excel，回傳要加入的明細 {add, miss, multi}；edit 是目前的單據（用來找上次單價） */
 export async function shipImportLines(file, edit) {
   const XLSX = await loadXlsx(); const C = calc();
   const wb = XLSX.read(await file.arrayBuffer()); const ws = wb.Sheets[wb.SheetNames[0]];
   const aoa = XLSX.utils.sheet_to_json(ws, { header: 1, defval: '', raw: true }).filter(r => r.some(c => String(c).trim() !== ''));
-  const norm = x => String(x).replace(/[\s*＊:：]/g, '');
-  const al = { spec: ['客料號', '客戶料號', '客户料号', '規格', '規格型號', '规格', '规格型号', '品號', '料號規格'], qty: ['數量', '数量', '出貨數量', '訂購數量', 'QTY'], po: ['採購單號', '采购单号', '訂單號碼', '訂單號', 'PO', 'PO號碼', '客戶訂單號'] };
+  const norm = x => String(x).replace(/[\s*＊:：()（）]/g, '');
+  const al = { wt: ['單重', '單重g', '单重', '单重g', '單重克', '單重公克'], cnt: ['出貨後庫存', '出货后库存', '盤點後庫存', '出貨後數量', '出貨後庫存數量', '剩餘庫存'], spec: ['客料號', '客戶料號', '客户料号', '規格', '規格型號', '规格', '规格型号', '品號', '料號規格'], qty: ['數量', '数量', '出貨數量', '訂購數量', 'QTY'], po: ['採購單號', '采购单号', '訂單號碼', '訂單號', 'PO', 'PO號碼', '客戶訂單號'] };
   const hi = aoa.findIndex(r => r.some(c => al.spec.includes(norm(c)))); if (hi < 0) throw new Error('找不到「客料號」欄，第一列請寫：客料號、數量、採購單號');
   const head = aoa[hi].map(norm); const ix = {}; for (const k in al) ix[k] = head.findIndex(h => al[k].some(a => a.toUpperCase() === h.toUpperCase()));
   if (ix.qty < 0) throw new Error('找不到「數量」欄');
@@ -285,10 +286,13 @@ export async function shipImportLines(file, edit) {
   for (const r of aoa.slice(hi + 1)) {
     const sp = String(r[ix.spec] ?? '').trim(); const qty = +String(r[ix.qty] ?? '').replace(/,/g, '') || 0; const po = ix.po >= 0 ? String(r[ix.po] ?? '').trim() : '';
     if (!sp && !qty) continue;
+    const num = k => { if (ix[k] < 0) return null; const t = String(r[ix[k]] ?? '').replace(/,/g, '').trim(); if (t === '') return null; const v = parseFloat(t); return isNaN(v) ? null : v; };
+    const wt = num('wt'), cnt = num('cnt');
     let cands = bySpec.get(N(sp)) || []; if (!cands.length && byCode.get(N(sp))) cands = [byCode.get(N(sp))];
     let g = null; if (cands.length === 1) g = cands[0]; else if (cands.length > 1) { g = cands.find(x => lastSale(edit.cid, x.id, edit.date, edit.id)) || cands[0]; multi.push(sp); }
     if (!g) { miss.push(sp); continue; }
     const l = { gid: g.id, qty, price: '', memo: po };
+    if (wt > 0) { l.wt = wt; l.setWt = true; } if (cnt != null) l.cnt = cnt;
     const x = lastSale(edit.cid, g.id, edit.date, edit.id);
     if (x) { l.price = x.price; if (x.u) l.u = x.u; if (x.unit === 'a' && g.aunit) { l.unit = 'a'; l.rate = +g.arate || 1; } }
     else { const p = unitPrice(g, edit.type); if (p !== '') l.price = p; }
