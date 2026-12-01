@@ -248,7 +248,7 @@ function histSheet(g, tab) {
   el.innerHTML = `<div class="sheet-hd"><button class="link" data-x>關閉</button><b>歷史進貨／出貨</b><span style="width:40px"></span></div>
     <div class="card"><b>${esc(g.name)}</b><div class="muted mono">${esc(g.code)}${g.spec ? '　' + esc(g.spec) : ''}</div></div>
     <div class="chips seg" style="margin:10px 0"><button class="chip" data-t="out">出貨</button><button class="chip" data-t="in">進貨</button></div>
-    <input class="search" id="hq" type="search" placeholder="找客戶、供應商、單號、日期" autocomplete="off">
+    <div class="search"><input id="hq" type="search" placeholder="找客戶、供應商、單號、日期" autocomplete="off" autocorrect="off" autocapitalize="off" enterkeyhint="search"></div>
     <div id="hbox"></div>`;
   document.body.appendChild(el);
   el.querySelector('[data-x]').onclick = () => el.remove();
