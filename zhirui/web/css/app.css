@@ -266,7 +266,11 @@ td .sub { display: block; color: var(--muted); font-size: 12px; }
 .lines .lp { font-size: 11px; color: var(--muted); padding-left: 8px; }
 .lines .pwarn { font-size: 11px; color: var(--bad); font-weight: 600; white-space: nowrap; padding: 2px 0 0 4px; }
 .lines .glinks { display: flex; gap: 12px; padding-left: 8px; font-size: 11.5px; }
-.lines .csrc { max-width: 190px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lines th { position: relative; }
+.lines .colrz { position: absolute; top: 0; bottom: 0; right: 0; width: 8px; cursor: col-resize; touch-action: none; z-index: 1; }
+.lines .colrz::after { content: ''; position: absolute; top: 22%; bottom: 22%; right: 0; width: 1px; background: var(--line); }
+.lines .colrz:hover::after, .lines .colrz.on::after { width: 3px; right: 0; background: var(--blue); top: 0; bottom: 0; }
+.lines .csrc { max-width: var(--csrcw, 190px); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .lines .noteln input { flex: 1; }
 .sumbox { display: flex; flex-wrap: wrap; gap: 10px 40px; align-items: center; background: var(--sunken); border-radius: var(--r); padding: 12px 18px; }
 .sumbox > div { display: grid; gap: 2px; }

@@ -463,7 +463,7 @@ function bindBill(el, close) {
   };
   el.querySelector('#ryPo')?.addEventListener('click', () => ryf.click());
   el.querySelector('#shipFmt')?.addEventListener('click', () => shipFormat(e));
-  if (edit._cnt) cntHead(el);   // 整個編輯器重畫（例如存檔被擋下來）以後，表頭的欄位要補回來
+  if (edit._cnt) cntHead(el); else colResize(el);   // 整個編輯器重畫（例如存檔被擋下來）以後，表頭的欄位要補回來
   el.querySelector('#stkAdj')?.addEventListener('click', () => {   // 明細多一欄「盤點後庫存」；再按一次收起來（填的數字留著，收起來就不會寫入）
     edit._cnt = !edit._cnt; cntHead(el); redrawLines(el);
     if (edit._cnt) { toast('已加「盤點後庫存」欄：填出貨後實際點到的數量，按儲存就會把庫存改成那個數字'); setTimeout(() => el.querySelector('#lines [data-f="cnt"]')?.focus(), 50); }
@@ -508,7 +508,28 @@ const cntHint = gid => { const v = cntExpect(gid); return v == null ? '' : `${TY
 function cntHead(el) {
   const tr = el.querySelector('#lines thead tr'); if (!tr) return; const th = tr.querySelector('.c-kh');
   if (!edit._cnt) { th?.remove(); } else if (!th) tr.children[3].insertAdjacentHTML('afterend', `<th class="r c-kh" style="width:120px" title="出貨後實際點到的數量（商品的基本單位）。儲存這張單時，${esc(wname(edit.wid))}的庫存就改成這個數字，差異自動開其他入庫／出庫單；沒填的不動">盤點後庫存</th>`);
-  el.querySelector('#stkAdj')?.classList.toggle('pri', !!edit._cnt);
+  el.querySelector('#stkAdj')?.classList.toggle('pri', !!edit._cnt); colResize(el);
+}
+// 明細每一欄都可以拖曳表頭右邊調整寬度（2026-12-01 使用者要的）：寬度照欄位名稱記在這台電腦（zr.billColW），各種單據共用；點兩下回到預設
+function colResize(el) {
+  const tb = el.querySelector('#lines'); if (!tb) return; const W = ls.get('zr.billColW', {}) || {};
+  const key = th => th.textContent.trim().replace(/[（(].*/, '').trim();
+  const put = (th, w) => { if (th.dataset.w0 == null) th.dataset.w0 = th.getAttribute('style') || ''; if (w > 0) { th.style.width = th.style.minWidth = w + 'px'; } else th.setAttribute('style', th.dataset.w0); if (key(th) === '成本來源') { if (w > 0) tb.style.setProperty('--csrcw', w + 'px'); else tb.style.removeProperty('--csrcw'); } };
+  for (const th of tb.querySelectorAll('thead th')) {
+    const k = key(th); if (!k || th.querySelector('.colrz')) continue;
+    if (+W[k] > 0) put(th, +W[k]);
+    const h = document.createElement('span'); h.className = 'colrz'; h.title = '拖曳調整「' + k + '」欄的寬度；點兩下回到預設'; th.appendChild(h);
+    h.addEventListener('pointerdown', ev => {
+      ev.preventDefault(); ev.stopPropagation(); const x0 = ev.clientX, w0 = th.getBoundingClientRect().width; let w = 0; try { h.setPointerCapture(ev.pointerId); } catch (e) {}
+      h.classList.add('on');
+      const mv = e2 => { w = Math.max(k === '項次' ? 36 : 80, Math.round(w0 + e2.clientX - x0)); put(th, w); };   // 最窄 80：再窄數字會被切掉（15000 看起來像 150）
+      const up = () => { h.removeEventListener('pointermove', mv); h.removeEventListener('pointerup', up); h.removeEventListener('pointercancel', up); h.classList.remove('on'); if (w > 0) { w = Math.max(w, Math.round(th.getBoundingClientRect().width)); put(th, w);   // 縮不到那麼窄（欄名、內容撐著）就記實際的寬度
+        const o = ls.get('zr.billColW', {}) || {}; o[k] = w; ls.set('zr.billColW', o); } };
+      h.addEventListener('pointermove', mv); h.addEventListener('pointerup', up); h.addEventListener('pointercancel', up);
+    });
+    h.addEventListener('dblclick', ev => { ev.preventDefault(); ev.stopPropagation(); const o = ls.get('zr.billColW', {}) || {}; delete o[k]; ls.set('zr.billColW', o); put(th, 0); });
+    h.addEventListener('click', ev => ev.stopPropagation());
+  }
 }
 /** 存檔後：把填了「盤點後庫存」的商品，庫存改成那個數字（跟系統的差異開其他入庫／出庫單補平，記盤點日）。回傳給使用者看的文字 */
 async function applyCounts(e, doc, id) {
