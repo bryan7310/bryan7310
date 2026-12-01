@@ -154,7 +154,7 @@ export function packPage(view, opt = {}) {
   const tl = tabList(); const cc = {}; for (const o of tl) cc[ckey(o)] = (cc[ckey(o)] || 0) + 1;
   if (ui.cust && !cc[ui.cust]) ui.cust = '';   // 那家客戶的排程都包完了：回到全部
   const custs = Object.entries(cc).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], 'zh-Hant'));
-  view.innerHTML = `${BACK ? `<div class="hd"><a class="chip" href="${BACK}">‹ 返回</a><h1>包裝排程</h1></div>` : ''}<div class="pkbar"><div class="chips seg" style="margin:0"><button class="chip ${ui.tab === 'active' ? 'on' : ''}" data-t="active">要包裝 ${act.length}</button><button class="chip ${ui.tab === 'done' ? 'on' : ''}" data-t="done">已完成</button></div>
+  view.innerHTML = `${BACK ? `<div class="hd bk"><a class="back" href="${BACK}">‹ ${BACK === '#home' ? '首頁' : '返回'}</a></div><div class="hd"><h1>包裝排程</h1></div>` : ''}<div class="pkbar"><div class="chips seg" style="margin:0"><button class="chip ${ui.tab === 'active' ? 'on' : ''}" data-t="active">要包裝 ${act.length}</button><button class="chip ${ui.tab === 'done' ? 'on' : ''}" data-t="done">已完成</button></div>
       <input id="pkq" type="search" placeholder="打字找商品、客戶" value="${esc(ui.q)}" autocomplete="off" enterkeyhint="search" aria-label="搜尋排程">
       ${ui.tab === 'active' ? `<div class="chips seg pksort" style="margin:0" role="group" aria-label="排序"><button class="chip ${ui.sort === 'no' ? 'on' : ''}" data-s="no">照料號</button><button class="chip ${ui.sort === 'due' ? 'on' : ''}" data-s="due">照日期</button></div>` : ''}
       ${ui.tab === 'active' ? `<button type="button" class="chip ${ui.merge ? 'on' : ''}" id="pkmg" title="同一個客戶、同一個商品的排程合成一張卡">同商品合併：${ui.merge ? '開' : '關'}</button>` : ''}

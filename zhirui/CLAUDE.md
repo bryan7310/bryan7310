@@ -22,7 +22,7 @@
 | 客戶訂單、訂單匯入（豐餘 Excel）、傳真轉訂單、合併出貨（勾多張訂單轉一張銷貨單） | 客戶訂單 `#custorders` | `custorders.js`（mergeShip）、`so_import.js`、`order_in.js`；App `m/so.js`。合併出貨的銷貨單記 `fromSOs`（訂單 id 陣列），每一行的 `so` 記它是哪張訂單的；出貨進度看 `_bills.js` 的 soShipped |
 | 委託加工、加工單 | 委託加工 `#processing` | `processing.js` |
 | 訂貨排程 | `#orders` | `orders.js` |
-| 包裝螺絲排程（商品、數量、預交日期、客戶；勾包裝中／已完成） | 包裝螺絲 `#packs` | `packs.js`（資料存 packs 集合；同客戶 10 筆以上先縮成一列、勾選多筆標包裝中／已完成／導入豐餘標籤）、`packs_import.js`（匯入 Excel，含豐餘未交貨報表）；單重／一包幾支／幾包／尾數 `core/packbom.js` 的 packInfo（App、平板在 `m/packlist.js` 改，可登記這次包的數量、同商品合併）；平板送豐餘標籤並直接印 `core/fylabel.js`（版面跟 `labels.js` 的 printFy 一樣，要一起改） |
+| 包裝螺絲排程（商品、數量、預交日期、客戶；勾包裝中／已完成） | 包裝螺絲 `#packs` | `packs.js`（資料存 packs 集合；同客戶 10 筆以上先縮成一列、勾選多筆標包裝中／已完成／導入豐餘標籤）、`packs_import.js`（匯入 Excel，含豐餘未交貨報表）；單重／一包幾支／幾包／尾數 `core/packbom.js` 的 packInfo（App、平板在 `m/packlist.js` 改；管理者 App 首頁快捷「包裝排程」`#packs`，可登記這次包的數量、同商品合併）；平板送豐餘標籤並直接印 `core/fylabel.js`（版面跟 `labels.js` 的 printFy 一樣，要一起改） |
 | 打包區平板（帳號 tcl：印標籤、盤點、計算機、公斤換支數） | App `/m/`（tcl 登入自動進） | `web/js/m/pad.js`（外殼＋計算機）；內容用 `m/staff.js`、`m/count.js` |
 | 庫存、出入庫、調撥；App 的查商品、盤點 | 庫存數量 `#stock` | `stock.js`；App 查商品 `m/stock.js`（盤點模式、新增商品）、`m/goodsedit.js` |
 | 盤點表、ABC 分類、盤點標籤（50×40，QR＋品名＋單重）、掃碼盤點 | 庫存數量 › 盤點表 `#stock/count`；App `#count`（員工版首頁「盤點」） | `core/abc.js`（分類、客戶篩選 abcCustomers）、`stock.js` 的 drawCount（電腦版盤點表、印盤點標籤）、`m/count.js`（清單、標籤、列印）、`m/stock.js` 的 adjustStock（盤點表單：數量、單重、盤點日 cntAt） |
@@ -51,6 +51,8 @@
 | 每週檢查、電腦狀態、硬碟健康度、備份還原演練 | 設定備份 › 每週檢查 `#settings/health`；總覽上的摘要 | `health.js`；`tools/weekly_check.py`、`tools/restore_drill.py`；伺服器 `weekly_loop`、`/api/health` |
 | 確認寫入頁 | `#apply?f=<名稱>` | `apply.js`（讀 `web/pending/<名稱>.json`） |
 | 崧泉平台、崧泉採購單匯入、崧泉出貨單、崧泉出貨標籤 | 客戶訂單 `#custorders` 最上面的「崧泉平台」那一塊 | `server/b2b_helper.py`（崧泉小幫手，在主機桌面執行，控制專用 Edge 視窗；說明見 `崧泉小幫手說明.md`）、`custorders.js` 的 b2bBox（讀 `web/pending/b2b_status.json`） |
+
+App 版面慣例（2026-12-01）：底部選單的五頁（首頁、商品、信箱、帳款、上傳）沒有返回鍵；其他頁最上面一行 `<div class="hd bk"><a class="back">‹ 上一層</a></div>`，標題在下一行。首頁快捷分「銷貨／進貨／倉庫」三組（`m/app.js` 的 home）。
 
 共用核心：`core/store.js`（資料同步）、`core/calc.js`（單據種類 TYPES、金額、庫存、成本）、`core/ui.js`、`core/util.js`。選單在 `modules/index.js`。
 

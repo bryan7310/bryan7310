@@ -58,7 +58,7 @@ function rows() {
 export async function countPage(view, opt = {}) {
   if (opt.back) ui.back = opt.back;
   if (!ui.data) {
-    view.innerHTML = `<div class="hd"><a class="chip" href="${ui.back}">‹ 返回</a><h1>盤點表</h1></div><div class="note">整理近一年的出貨資料…</div>`;
+    view.innerHTML = `<div class="hd bk"><a class="back" href="${ui.back}">‹ ${ui.back === '#stock' ? '查商品' : '返回'}</a></div><div class="hd"><h1>盤點表</h1></div><div class="note">整理近一年的出貨資料…</div>`;
     try { ui.data = await abcList(); } catch (e) { view.innerHTML += `<div class="err">載入失敗：${esc(e.message || e)}</div>`; return; }
     if (!location.hash.startsWith('#count')) return;
   }
@@ -71,7 +71,7 @@ function draw(view) {
   const cnt = k => base.filter(x => k === 'all' ? true : k === 'S' ? x.star : x.cls === k).length;
   const sel = list.filter(x => ui.sel.has(x.gid)); const done = list.filter(x => countedOk(store.get('goods', x.gid), x.cls)).length;
   const y = window.scrollY;
-  view.innerHTML = `<div class="hd"><a class="chip" href="${ui.back}">‹ 返回</a><h1>盤點表</h1><span class="sp"></span><span class="sub" id="csub">${ui.todo ? '' : `已盤 ${done}／${list.length}`}</span></div>
+  view.innerHTML = `<div class="hd bk"><a class="back" href="${ui.back}">‹ ${ui.back === '#stock' ? '查商品' : '返回'}</a></div><div class="hd"><h1>盤點表</h1><span class="sp"></span><span class="sub" id="csub">${ui.todo ? '' : `已盤 ${done}／${list.length}`}</span></div>
     <div class="btn2"><button class="btn" id="cscan">📷 掃碼盤點</button><button class="btn ${sel.length ? '' : 'ghost'}" id="cprint">🖨 印盤點標籤${sel.length ? `（${sel.length}）` : ''}</button></div>
     <div class="chips">${CLS.map(([k, n]) => `<button class="chip ${ui.cls === k ? 'on' : ''}" data-cls="${k}">${n} <span data-cn="${k}">${cnt(k)}</span></button>`).join('')}</div>
     <div style="margin:0 0 8px;display:flex;gap:8px"><input id="ccq" type="search" placeholder="打字找客戶" value="${esc(ui.cq)}" autocomplete="off" enterkeyhint="search" aria-label="打字找客戶" style="flex:1;min-width:0;font-size:16px;padding:9px 10px;border:1px solid var(--line);border-radius:10px;background:var(--card, transparent);color:inherit"><select id="ccust" aria-label="客戶篩選" style="flex:1.3;min-width:0;font-size:16px;padding:9px 10px;border:1px solid var(--line);border-radius:10px;background:var(--card, transparent);color:inherit"><option value="">全部客戶</option>${custs.map(c => `<option value="${c.cid}" ${c.cid === ui.cid ? 'selected' : ''}>${esc(c.name)}（${c.n}）</option>`).join('')}</select></div>

@@ -172,7 +172,7 @@ export function labelPage(view, sub, arg) {
   const date = s.date || today(); const c = cfg();
   const total = s.items.reduce((a, x) => a + (Math.round(+x.n) || 0), 0);
   const bad = s.items.filter(x => !lblParse(store.get('goods', x.gid) || {}).ok).length;
-  view.innerHTML = `<div class="hd"><h1>印標籤</h1><span class="sp"></span><a class="chip" href="#lbl/check">拆字檢查</a></div>${modeTabs('goods')}
+  view.innerHTML = `<div class="hd bk"><a class="back" href="#home">‹ 首頁</a></div><div class="hd"><h1>印標籤</h1><span class="sp"></span><a class="chip" href="#lbl/check">拆字檢查</a></div>${modeTabs('goods')}
     <div class="card list"><a href="#" id="lpp"><span>標籤機</span><span class="go"><b>${esc(c.name)}</b> <small class="muted">${esc(c.printer)}</small> ›</span></a><div class="row"><span>日期</span><input type="date" id="ld" class="inl" value="${esc(date)}"></div></div>
     <div class="sec">標籤 ${s.items.length ? `<span class="muted">${s.items.length} 種・共 ${total} 張</span>` : ''}</div>
     <div id="li">${s.items.map((x, i) => itemCard(x, i)).join('') || '<div class="card ph"><b>還沒有標籤</b><span class="muted">用下面按鈕加品項、掃 QR 碼，或在出貨單送出後按「印這張的標籤」。</span></div>'}</div>
@@ -383,7 +383,7 @@ function addrPage(view) {
   adView = view;
   const c = AD ? store.get('contacts', AD.cid) : null; const kindName = x => x?.kind === 'S' ? '廠商' : '客戶';
   const changed = !!AD && !!AD.addr && (stripZip(c?.addr) !== AD.addr || (!!AD.zip && c?.zip !== AD.zip));
-  view.innerHTML = `<div class="hd" data-addrpage><h1>印標籤</h1></div>${modeTabs('addr')}
+  view.innerHTML = `<div class="hd bk"><a class="back" href="#home">‹ 首頁</a></div><div class="hd" data-addrpage><h1>印標籤</h1></div>${modeTabs('addr')}
     <div class="srow" style="margin-bottom:10px"><button class="btn ghost" id="aown">志瑞地址（一鍵列印）</button><input id="aownn" inputmode="numeric" value="1" style="width:64px;flex:none;text-align:center" aria-label="張數"></div>
     <div class="card list"><a href="#" id="apk"><span>客戶或廠商</span><span class="go">${c ? `<b>${esc(cdisp(c))}</b><small class="muted">　${kindName(c)}</small>` : '<span class="muted">請選擇</span>'} ›</span></a></div>
     ${AD ? `<div class="card" style="margin-top:10px">

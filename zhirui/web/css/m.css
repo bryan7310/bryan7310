@@ -539,3 +539,16 @@ body.pad .card { border: 1px solid var(--line); }
 .lnr.lncnt { grid-template-columns: 1fr minmax(0, 46%); align-items: center; margin-top: 6px; padding-top: 6px; border-top: 1px dashed var(--line); }
 .lnr.lncnt label { font-size: 13px; } .lnr.lncnt small { font-size: 13px; color: var(--text); font-variant-numeric: tabular-nums; }
 .lnr.lncnt input::placeholder { font-size: 13px; }
+
+/* ---------- 版面一致（2026-12-01）：每個子頁最上面一行「‹ 上一層」、標題在下一行；搜尋框、分類鈕統一 ---------- */
+.hd.bk { margin: 0 0 2px; min-height: 28px; align-items: center; }
+.hd.bk + .hd, .hd.bk + .pkbar { margin-top: 0; }
+.padmain > .hd.bk { display: none; }
+.search { margin-bottom: 10px; }
+.search.srow { display: flex; gap: 8px; align-items: stretch; margin-top: 0; }
+.search.srow input { font-size: 17px; font-weight: 400; height: auto; padding: 11px 14px; text-align: left; }
+.chips.seg.g3 { grid-auto-flow: row; grid-template-columns: repeat(3, 1fr); }
+.quick .qg { grid-column: 1 / -1; font-size: 12px; font-weight: 600; color: var(--muted); padding: 6px 8px 0; }
+.quick .qg:first-child { padding-top: 0; }
+.quick { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.quick a { font-size: 12.5px; line-height: 1.25; }

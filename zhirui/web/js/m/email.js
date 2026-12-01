@@ -22,7 +22,7 @@ export async function emailPage(view, sub, id, id2) {
     for (const id of [...ui.checked]) if (!V.some(m => m.id === id)) ui.checked.delete(id);
     const n = ui.checked.size, sort = mailSort();
     const cnt = L.counts || {};
-    view.innerHTML = `<div class="hd"><a class="back" href="#home">‹ 首頁</a></div><div class="hd" style="margin-top:0"><h1>信箱</h1><span class="sp"></span><a class="chip" href="#em/c/new">＋ 寫信</a><button class="chip" id="ef">收信</button></div>
+    view.innerHTML = `<div class="hd"><h1>信箱</h1><span class="sp"></span><a class="chip" href="#em/c/new">＋ 寫信</a><button class="chip" id="ef">收信</button></div>
       <div class="chips" style="display:flex;gap:6px;overflow-x:auto;margin-bottom:6px">${FOLDERS.map(([k, n]) => `<button class="chip ${ui.folder === k ? 'on' : ''}" data-fd="${k}">${n}${k !== 'inbox' && cnt[k] ? ' ' + cnt[k] : ''}</button>`).join('')}</div>
       ${inbox ? `<div class="chips" style="display:flex;gap:6px;overflow-x:auto;margin-bottom:6px"><button class="chip ${!ui.cat ? 'on' : ''}" data-ct="">全部</button>${catList().map(([k, n]) => `<button class="chip ${ui.cat === k ? 'on' : ''}" data-ct="${k}">${n}${byCat[k] ? ` <b style="color:#1e88e5">${byCat[k]}</b>` : ''}</button>`).join('')}</div>` : ''}
       <div class="search"><input type="search" id="eq" placeholder="寄件人、主旨、內容" value="${esc(ui.q)}" autocomplete="off" enterkeyhint="search"></div>
@@ -46,7 +46,8 @@ export async function emailPage(view, sub, id, id2) {
         if (k === 'read') { await mailMarkMany(ids, true); toast(`${ids.length} 封標成已讀`); }
         if (k === 'del') { await mailDelete(ids, true); toast(`已移到垃圾桶（${ids.length} 封）`); }
         if (k === 'restore') { await mailDelete(ids, false); toast(`已復原 ${ids.length} 封`); }
-        if (k === 'purge') { if (!await ask(`永久刪除 ${ids.length} 封？\n只刪志瑞平台上的這一份，HiNet 信箱裡的信不會動；刪了不能復原。`)) return; await mailPurge(ids); toast('已永久刪除'); }
+        if (k === 'purge') { if (!await ask(`永久刪除 ${ids.length} 封？
+\n只刪志瑞平台上的這一份，HiNet 信箱裡的信不會動；刪了不能復原。`)) return; await mailPurge(ids); toast('已永久刪除'); }
         ui.checked.clear(); ui.pick = false; await reload(); if (view.isConnected) paint();
       });
     }

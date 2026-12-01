@@ -79,7 +79,7 @@ export function poPage(view, sub, arg, kind) {
   if (sub === 'v' && arg) return poView(view, decodeURIComponent(arg));
   if (sub === 'g' && arg) { const g = store.get('goods', decodeURIComponent(arg)); if (g) { const C = calc(); const q = Object.values(C.stock[g.id] || {}).reduce((a, b) => a + b, 0); addToPO(g.id, +g.safety > q ? Math.ceil(+g.safety - q) : ''); toast('已加入' + K.name + '：' + g.name); } history.replaceState(null, '', '#' + K.id); }
   const e = load(); const c = e.cid ? store.get('contacts', e.cid) : null;
-  view.innerHTML = `<div class="hd"><h1>${e.editId ? '修改' + K.name : K.name}</h1><span class="sp"></span>${e.editId ? '' : '<button class="chip" id="jrec">最近的單 ↓</button>'}</div>
+  view.innerHTML = `<div class="hd bk"><a class="back" href="#home">‹ 首頁</a></div><div class="hd"><h1>${e.editId ? '修改' + K.name : K.name}</h1><span class="sp"></span>${e.editId ? '' : '<button class="chip" id="jrec">最近的單 ↓</button>'}</div>
     ${e.editId ? `<div class="note" style="text-align:left">正在修改 <b>${esc(e.editNo || '')}</b>，單號不變；改完按「儲存修改」。<button class="chip" id="pcancel">取消修改</button></div>` : S().last ? poCard(store.get('bills', S().last)) : ''}
     <div class="card list">
       <a href="#" id="ps"><span>${K.pl}</span><span class="go">${c ? `<b>${esc(cdisp(c))}</b>` : '<span class="muted">請選擇</span>'} ›</span></a>

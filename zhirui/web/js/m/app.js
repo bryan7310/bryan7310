@@ -21,7 +21,7 @@ import { memoBoard, bindMemoBoard } from '../modules/memos.js';
 import { staffPage, onStaffChange } from './staff.js';
 import { countPage } from './count.js';
 import { padBoot, isPad } from './pad.js';
-import { packPage, onPackChange } from './packlist.js';
+import { packPage, onPackChange, packOpen } from './packlist.js';
 const MU = { showDone: false };
 
 const $ = s => document.querySelector(s);
@@ -40,6 +40,9 @@ const IC = {
   mail: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 6 9-6"/>',
   so: '<path d="M5 4h14v16H5z"/><path d="M8.5 9l1.5 1.5 3-3M8.5 15h7"/>',
   pur: '<path d="M4 8l8-4 8 4v9l-8 4-8-4z"/><path d="M4 8l8 4 8-4M12 12v9"/><path d="M12 3v6M9.5 6.5L12 9l2.500-2.500"/>',
+  count: '<path d="M9 3h6v3H9z"/><path d="M9 4.5H6V21h12V4.5h-3"/><path d="M9 13.500l2 2 4-4"/>',
+  pack: '<path d="M4 9h16v11H4z"/><path d="M4 9l2.500-5h11L20 9"/><path d="M10 13h4"/>',
+  rep: '<path d="M4 4v16h16"/><path d="M8 16v-4M12 16V8M16 16v-6"/>',
   fax: '<path d="M7 9V3h10v6"/><rect x="3" y="9" width="18" height="9" rx="2"/><path d="M7 14h10v7H7z"/>',
 };
 // 底部選單（固定 5 項）；還沒做好的頁先顯示「第 N 階段」，並提供電腦版連結
@@ -65,7 +68,7 @@ async function boot() {
   }
   bar.hidden = false;
   window.addEventListener('zr-nav', () => { if (cur === 'home') route(); });   // 傳真未讀數更新
-  store.subscribe(ch => { if (cur === 'home') route(); else if (cur === 'bill') onBillChange(view, ch); else if (cur === 'lbl') onLabelChange(view, ch); else if (['po', 'rfq', 'quo', 'pur'].includes(cur)) onPOChange(view, ch); else if (cur === 'up') onUploadChange(view, ch); else if (cur === 'ar' && ['receivables', 'checks_in', 'bills'].some(c => ch.has(c))) route(); });
+  store.subscribe(ch => { if (cur === 'home') route(); else if (cur === 'bill') onBillChange(view, ch); else if (cur === 'lbl') onLabelChange(view, ch); else if (cur === 'packs') onPackChange(view, ch); else if (['po', 'rfq', 'quo', 'pur'].includes(cur)) onPOChange(view, ch); else if (cur === 'up') onUploadChange(view, ch); else if (cur === 'ar' && ['receivables', 'checks_in', 'bills'].some(c => ch.has(c))) route(); });
   window.addEventListener('hashchange', route);
   route();
   // 舊系統進貨單會影響成本（毛利），載入後重算一次，跟電腦版一致
@@ -94,7 +97,7 @@ function notBoss() {
 let cur = '';
 function route() {
   const parts = location.hash.replace(/^#\/?/, '').split('/'); const id = parts[0].split('?')[0] || 'home';
-  const tabOf = { g: 'stock', count: 'stock', rep: 'home', lbl: 'home', po: 'home', rfq: 'home', quo: 'home', pur: 'home', bill: 'home', set: 'home', fax: 'home', so: 'home' };
+  const tabOf = { g: 'stock', count: 'stock', rep: 'home', lbl: 'home', po: 'home', rfq: 'home', quo: 'home', pur: 'home', bill: 'home', set: 'home', fax: 'home', so: 'home', packs: 'home' };
   const t = TABS.find(x => x[0] === (tabOf[id] || id)) || TABS[0]; cur = tabOf[id] ? id : t[0];
   bar.innerHTML = TABS.map(([k, n, ic]) => `<a href="#${k}" class="${k === t[0] ? 'on' : ''}">${SVG(ic)}<span>${n}${k === 'em' && mailUnread() ? `（${mailUnread()}）` : ''}</span></a>`).join('');
   if (cur === 'home') home();
@@ -106,6 +109,7 @@ function route() {
   else if (cur === 'lbl') labelPage(view, parts[1], parts.slice(2).join('/'));
   else if (cur === 'up') { uploadPage(view, parts.slice(1).join('/')); if (parts[1]) window.scrollTo(0, 0); }
   else if (cur === 'set') settingsPage(view);
+  else if (cur === 'packs') { packPage(view, { back: '#home' }); window.scrollTo(0, 0); }
   else if (cur === 'so') { soPage(view, parts[1], parts.slice(2).join('/')); window.scrollTo(0, 0); }
   else if (cur === 'em') { emailPage(view, parts[1], parts[2], parts[3]); window.scrollTo(0, 0); }
   else if (cur === 'fax') { faxPage(view, parts[1], parts.slice(2).join('/')); window.scrollTo(0, 0); }
@@ -167,29 +171,36 @@ function todos(C) {
 }
 function home() {
   const k = homeNums(); const td = todos(k.C);
-  const pct = (k.rate * 100).toFixed(1);
+  const pct = (k.rate * 100).toFixed(1); const cnt = n => n ? `（${n}）` : '';
   view.innerHTML = `<div class="hd"><h1>${themeName() === 'pop' ? '嗨，管理者！' : '首頁'}</h1><span class="sub">${esc(roc(today()))}</span><span class="sp"></span><a class="gear" href="#set" aria-label="設定">${SVG('<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1"/>')}</a></div>
     ${memoBoard(MU, true)}
     <div class="kpis">
-      <a class="card kpi" href="/#sales"><span>今日出貨額</span><b>${fmt(k.day)}</b><small>${k.dayN} 張・未稅</small></a>
+      <a class="card kpi" href="#bill"><span>今日出貨額</span><b>${fmt(k.day)}</b><small>${k.dayN} 張・未稅</small></a>
       <a class="card kpi" href="#rep"><span>本月營收</span><b>${fmt(k.sales)}</b><small>${k.n} 張・未稅・25 結</small></a>
       <a class="card kpi good" href="#rep"><span>本月毛利</span><b>${fmt(k.profit)}</b><small>毛利率 ${k.sales ? pct + '%' : '—'}</small></a>
       <a class="card kpi ${k.lateCust ? 'alert' : ''}" href="#ar"><span>逾期應收</span><b>${k.lateCust} 家</b><small>${k.late} 筆・未收共 ${fmt(k.open)}</small></a>
     </div>
     <div class="sec">快捷</div>
     <div class="card quick">
+      <div class="qg">銷貨</div>
       <a href="#bill"><i>${SVG(IC.bill)}</i>出貨單</a>
-      <a href="#po"><i>${SVG(IC.po)}</i>採購單${(n => n ? `（${n}）` : '')(draftLines('po'))}</a>
-      <a href="#rfq"><i>${SVG(IC.rfq)}</i>詢價單${(n => n ? `（${n}）` : '')(draftLines('rfq'))}</a>
-      <a href="#quo"><i>${SVG(IC.quo)}</i>報價單${(n => n ? `（${n}）` : '')(draftLines('quo'))}</a>
+      <a href="#quo"><i>${SVG(IC.quo)}</i>報價單${cnt(draftLines('quo'))}</a>
+      <a href="#so"><i>${SVG(IC.so)}</i>客戶訂單${cnt(soOpenCount())}</a>
+      <a href="#fax"><i>${SVG(IC.fax)}</i>收傳真${cnt(faxUnread())}</a>
+      <div class="qg">進貨</div>
+      <a href="#po"><i>${SVG(IC.po)}</i>採購單${cnt(draftLines('po'))}</a>
+      <a href="#rfq"><i>${SVG(IC.rfq)}</i>詢價單${cnt(draftLines('rfq'))}</a>
+      <a href="#pur"><i>${SVG(IC.pur)}</i>進貨單${cnt(draftLines('pur'))}</a>
+      <a href="#rep"><i>${SVG(IC.rep)}</i>經營報表</a>
+      <div class="qg">倉庫</div>
       <a href="#stock"><i>${SVG(IC.stock)}</i>查商品</a>
+      <a href="#count"><i>${SVG(IC.count)}</i>盤點</a>
       <a href="#lbl"><i>${SVG(IC.tag)}</i>印標籤</a>
-      <a href="#fax"><i>${SVG(IC.fax)}</i>收傳真${faxUnread() ? `（${faxUnread()}）` : ''}</a>
-      <a href="#pur"><i>${SVG(IC.pur)}</i>進貨單${(n => n ? `（${n}）` : '')(draftLines('pur'))}</a>
+      <a href="#packs"><i>${SVG(IC.pack)}</i>包裝排程${cnt(packOpen().n)}</a>
     </div>
     <div class="sec">待處理</div>
     <div class="card list">${td.length ? td.map(([, txt, h]) => `<a href="${h}"><span class="dot"></span>${esc(txt)}<span class="go">›</span></a>`).join('') : '<div class="row muted">目前沒有需要處理的事 ✓</div>'}</div>
-    <div class="note">連結到「電腦版」的頁面，之後的階段會換成手機版頁面。</div>`;
+`;
   bindMemoBoard(view, MU, () => { if (cur === 'home') home(); }, true);
 }
 

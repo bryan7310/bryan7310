@@ -43,7 +43,7 @@ export function billPage(view, sub, arg) {
   const drafts = store.list('drafts');
   const ry = c && /如陽/.test(c.name);
   if (e.fmt === 'ry' && !ry) e.fmt = 'std';
-  view.innerHTML = `<div class="hd"><h1>出貨單</h1><span class="sp"></span>${drafts.length ? `<button class="chip" id="dl">草稿 ${drafts.length}</button>` : ''}<button class="chip" id="jrec">最近的單 ↓</button></div>
+  view.innerHTML = `<div class="hd bk"><a class="back" href="#home">‹ 首頁</a></div><div class="hd"><h1>出貨單</h1><span class="sp"></span>${drafts.length ? `<button class="chip" id="dl">草稿 ${drafts.length}</button>` : ''}<button class="chip" id="jrec">最近的單 ↓</button></div>
     ${lastSent ? sentCard() : ''}
     ${e.draftId ? `<div class="note" style="margin:0 0 8px">正在編輯草稿${(s => s ? `（${esc(s.by || '')} ${new Date(s.at).toLocaleString('zh-TW', { hour12: false })}）` : '')(store.get('drafts', e.draftId))}</div>` : ''}
     <div class="card list">
