@@ -74,12 +74,12 @@ function draw(view) {
   view.innerHTML = `<div class="hd bk"><a class="back" href="${ui.back}">‹ ${ui.back === '#stock' ? '查商品' : '返回'}</a></div><div class="hd"><h1>盤點表</h1><span class="sp"></span><span class="sub" id="csub">${ui.todo ? '' : `已盤 ${done}／${list.length}`}</span></div>
     <div class="btn2"><button class="btn" id="cscan">📷 掃碼盤點</button><button class="btn ${sel.length ? '' : 'ghost'}" id="cprint">🖨 印盤點標籤${sel.length ? `（${sel.length}）` : ''}</button></div>
     <div class="chips">${CLS.map(([k, n]) => `<button class="chip ${ui.cls === k ? 'on' : ''}" data-cls="${k}">${n} <span data-cn="${k}">${cnt(k)}</span></button>`).join('')}</div>
-    <div style="margin:0 0 8px;display:flex;gap:8px"><input id="ccq" type="search" placeholder="打字找客戶" value="${esc(ui.cq)}" autocomplete="off" enterkeyhint="search" aria-label="打字找客戶" style="flex:1;min-width:0;font-size:16px;padding:9px 10px;border:1px solid var(--line);border-radius:10px;background:var(--card, transparent);color:inherit"><select id="ccust" aria-label="客戶篩選" style="flex:1.3;min-width:0;font-size:16px;padding:9px 10px;border:1px solid var(--line);border-radius:10px;background:var(--card, transparent);color:inherit"><option value="">全部客戶</option>${custs.map(c => `<option value="${c.cid}" ${c.cid === ui.cid ? 'selected' : ''}>${esc(c.name)}（${c.n}）</option>`).join('')}</select></div>
-    <div style="margin:0 0 8px;position:relative"><input id="cgq" type="search" placeholder="打字找商品（品名、料號、規格）" value="${esc(ui.gq)}" autocomplete="off" enterkeyhint="search" aria-label="商品篩選" style="width:100%;box-sizing:border-box;font-size:16px;padding:9px 10px;border:1px solid var(--line);border-radius:10px;background:var(--card, transparent);color:inherit"></div>
-    <div class="chips seg">${SORTS.map(([k, n]) => `<button class="chip ${ui.sort === k ? 'on' : ''}" data-sort="${k}">${n}</button>`).join('')}</div>
-    <div class="chips"><button class="chip ${ui.todo ? 'on' : ''}" id="ctodo">只看還沒盤的</button><button class="chip" id="call">全選</button><button class="chip" id="cnew">選沒印過標籤的</button>${ui.sel.size ? '<button class="chip" id="cnone">取消勾選</button>' : ''}</div>
-    <div class="note" style="text-align:left;margin:0 0 8px">近一年有出貨的商品，依出貨金額分類：A 每月盤、B 每季盤、C 半年盤。點商品直接盤點；勾起來可以印盤點標籤（標籤機：<a href="#" id="cpp">${esc(pr.name)}</a>）。</div>
-    <div class="card list" id="cl">${listHtml(list, C, pd)}</div>`;
+    <div class="search"><input id="cgq" type="search" placeholder="打字找商品（品名、料號、規格）" value="${esc(ui.gq)}" autocomplete="off" enterkeyhint="search" aria-label="商品篩選"></div>
+    <div class="cbar"><select id="csort" aria-label="排序">${SORTS.map(([k, n]) => `<option value="${k}" ${ui.sort === k ? 'selected' : ''}>排序：${n}</option>`).join('')}</select><button class="chip ${ui.cid ? 'on' : ''}" id="ccbtn">${ui.cid ? esc(custs.find(c => c.cid === ui.cid)?.name || '客戶') : '客戶'} ${ui.cOpen ? '▴' : '▾'}</button><button class="chip ${ui.todo ? 'on' : ''}" id="ctodo">還沒盤的</button></div>
+    <div class="cbar" id="ccbox" ${ui.cOpen ? '' : 'hidden'}><input id="ccq" type="search" placeholder="打字找客戶" value="${esc(ui.cq)}" autocomplete="off" enterkeyhint="search" aria-label="打字找客戶"><select id="ccust" aria-label="客戶篩選" style="flex:1.3"><option value="">全部客戶</option>${custs.map(c => `<option value="${c.cid}" ${c.cid === ui.cid ? 'selected' : ''}>${esc(c.name)}（${c.n}）</option>`).join('')}</select></div>
+    <div class="cline"><span>勾選印標籤</span><button class="link" id="call">全選</button><button class="link" id="cnew">沒印過的</button>${ui.sel.size ? '<button class="link" id="cnone">取消</button>' : ''}<span class="sp"></span><a href="#" id="cpp">標籤機：${esc(pr.name)}</a></div>
+    <div class="card list" id="cl">${listHtml(list, C, pd)}</div>
+    <div class="note">近一年有出貨的商品，依出貨金額分類：A 每月盤、B 每季盤、C 半年盤。點商品直接盤點；勾起來可以印盤點標籤。</div>`;
   window.scrollTo(0, y);
   const $ = q => view.querySelector(q); const redraw = () => draw(view);
   let gt = 0;
@@ -101,7 +101,8 @@ function listHtml(list, C, pd) {
 
 function bindRest(view, D, C, list, pd, custs, $, redraw) {
   view.querySelectorAll('[data-cls]').forEach(b => b.onclick = () => { ui.cls = b.dataset.cls; ls.set('zr.m.cnt.cls', ui.cls); ui.sel.clear(); window.scrollTo(0, 0); redraw(); });
-  view.querySelectorAll('[data-sort]').forEach(b => b.onclick = () => { ui.sort = b.dataset.sort; ls.set('zr.m.cnt.sort', ui.sort); redraw(); });
+  $('#csort').onchange = ev => { ui.sort = ev.target.value; ls.set('zr.m.cnt.sort', ui.sort); redraw(); };
+  $('#ccbtn').onclick = () => { ui.cOpen = !ui.cOpen; redraw(); if (ui.cOpen && !ui.cid && !matchMedia('(pointer: coarse)').matches) view.querySelector('#ccq')?.focus(); };
   $('#ctodo').onclick = () => { ui.todo = !ui.todo; redraw(); };
   // 打字找客戶：下拉選單只留符合的；只剩一家或按 Enter 就直接選（不重畫整頁，鍵盤才不會收起來）
   const optHtml = cs => `<option value="">${ui.cq.trim() ? `符合 ${cs.length} 家` : '全部客戶'}</option>` + cs.map(c => `<option value="${c.cid}" ${c.cid === ui.cid ? 'selected' : ''}>${esc(c.name)}（${c.n}）</option>`).join('');

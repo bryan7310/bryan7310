@@ -552,3 +552,11 @@ body.pad .card { border: 1px solid var(--line); }
 .quick .qg:first-child { padding-top: 0; }
 .quick { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .quick a { font-size: 12.5px; line-height: 1.25; }
+/* 盤點表：篩選收成兩排（搜尋；排序＋客戶＋還沒盤的），客戶篩選按了才展開 */
+.cbar { display: flex; gap: 8px; align-items: center; margin: 0 0 8px; }
+.cbar[hidden] { display: none; }
+.cbar select, .cbar input { flex: 1; min-width: 0; font: inherit; font-size: 16px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--card); color: var(--text); }
+.cbar .chip { padding: 8px 12px; max-width: 38vw; }
+.cline { display: flex; align-items: center; gap: 14px; margin: 2px 2px 8px; font-size: 13px; color: var(--muted); }
+.cline .sp { flex: 1; }
+.cline .link, .cline a { font-size: 14px; padding: 6px 0; white-space: nowrap; }
