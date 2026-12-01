@@ -53,15 +53,16 @@ export function billPage(view, sub, arg) {
     <div class="sec">品項 ${e.lines.length ? `<span class="muted">${e.lines.length} 項</span>` : ''}</div>
     <div id="lines">${e.lines.map((l, i) => lineCard(l, i)).join('')}</div>
     <div class="btn2"><button class="btn ghost" id="add">＋ 加品項</button><button class="btn ghost" id="scan">掃 QR 碼加入</button></div>
+    <div id="bsum"></div>
     <div class="card list" id="tot"></div>
     <div class="sec">備註</div>
     <div class="card"><textarea id="note" rows="2" placeholder="選填">${esc(e.note)}</textarea></div>
     <div class="sec">列印格式</div>
-    <div class="chips">${[['std', '一般'], ['pn', '料號列印'], ['na', '不含金額'], ['fy', '豐餘列印'], ...(ry ? [['ry', '如陽列印']] : []), ...(/豐民/.test(store.get('contacts', e.cid)?.name || '') ? [['fm', '豐民列印']] : [])].map(([k, n]) => `<button class="chip ${e.fmt === k ? 'on' : ''}" data-fmt="${k}">${n}</button>`).join('')}</div>
+    <div class="chips wrap">${[['std', '一般'], ['pn', '料號列印'], ['na', '不含金額'], ['fy', '豐餘列印'], ...(ry ? [['ry', '如陽列印']] : []), ...(/豐民/.test(store.get('contacts', e.cid)?.name || '') ? [['fm', '豐民列印']] : [])].map(([k, n]) => `<button class="chip ${e.fmt === k ? 'on' : ''}" data-fmt="${k}">${n}</button>`).join('')}</div>
     <div id="err" class="err"></div>
-    <div class="acts"><button class="btn ghost" id="draft">存草稿</button><button class="btn ghost" id="save">送出</button></div>
-    <p><button class="btn" id="saveprint">送出並列印（中一刀）</button></p>
-    <p><button class="btn ghost danger" id="clr">清除這張</button></p>
+    <p id="actTop" style="margin:0"><button class="btn" id="saveprint">送出並列印（中一刀）</button></p>
+    <div class="acts"><button class="btn ghost" id="draft">存草稿</button><button class="btn ghost" id="save">只送出不列印</button></div>
+    <p style="text-align:center;margin:6px 0 0"><button class="link" id="clr" style="color:var(--bad);font-size:15px">清除這張</button></p>
     <div class="note" id="ph"></div>
     <div class="sec" id="recSec">最近的出貨單</div>
     <div class="search"><input type="search" id="rq" placeholder="關鍵字：客戶、單號、日期、品名" value="${esc(rq)}" autocomplete="off" autocorrect="off" autocapitalize="off" enterkeyhint="search"></div>
@@ -148,6 +149,8 @@ function drawTot(view) {
     <div class="row"><b>總計</b><span class="go"><b>${fmt(k.t.total)}</b></span></div>
     <div class="row"><span>本單毛利</span><span class="go ${k.profit >= 0 ? 'good' : 'bad'}">${doc.lines.length ? `${fmt(k.profit)}（${(k.rate * 100).toFixed(1)}%）` : '—'}</span></div>
     ${k.miss ? `<div class="row src">${k.miss} 項查不到成本，毛利偏高</div>` : ''}`;
+  // 品項多的時候：畫面下方固定一條「幾項・總計」，按了跳到送出（捲到合計那裡就回到原位，不擋東西）
+  const bs = view.querySelector('#bsum'); if (bs) { bs.className = doc.lines.length >= 3 ? 'bsum' : ''; bs.innerHTML = doc.lines.length >= 3 ? `<span>${doc.lines.length} 項・總計 <b>${fmt(k.t.total)}</b></span><button type="button" class="chip on" id="bgo">去送出 ↓</button>` : ''; const bg = bs.querySelector('#bgo'); if (bg) bg.onclick = () => view.querySelector('#actTop')?.scrollIntoView({ behavior: 'smooth', block: 'center' }); }
   box.querySelector('#tx').onchange = ev => { e.tax = ev.target.checked; keep(); drawTot(view); };
 }
 function check(e) {

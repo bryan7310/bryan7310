@@ -571,3 +571,10 @@ body.pad .card { border: 1px solid var(--line); }
   .pkhd-q small { display: block; margin-left: 0; }
   .pkhead { grid-template-rows: minmax(44px, auto) auto; } .pkhd-d, .pkhd-q, .pkhd-c { align-self: center; }
 }
+/* App 出貨單整理（2026-12-01）：列印格式全部看得到、盤點後庫存縮成一行、品項多時下方固定一條合計 */
+.chips.wrap { flex-wrap: wrap; overflow: visible; }
+.lnr.lncnt label { display: flex; flex-wrap: wrap; gap: 0 6px; align-items: baseline; }
+.lnr.lncnt input { padding: 6px 10px; font-size: 16px; }
+.bsum { position: sticky; bottom: calc(env(safe-area-inset-bottom) + 64px); z-index: 5; display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 10px 0; padding: 8px 8px 8px 14px; border: 1px solid var(--line); border-radius: 14px; background: var(--card); box-shadow: 0 4px 14px rgba(0,0,0,.14); font-size: 15px; }
+.bsum b { font-size: 18px; font-variant-numeric: tabular-nums; }
+.bsum .chip { padding: 8px 14px; font-size: 14px; }
