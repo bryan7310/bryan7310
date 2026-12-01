@@ -43,7 +43,7 @@ export async function drawCountLabel(cv, g) {
   toBW(cx); return cv;
 }
 
-const gText = g => g ? [g.code, g.name, g.spec, g.spec2, g.vcode, g.alias].filter(Boolean).join(' ') : '';
+const gText = g => g ? [g.code, g.name, g.spec, g.spec2, g.custName, g.vcode, g.alias].filter(Boolean).join(' ') : '';
 function gFilter(list) { const t = qTerms(ui.gq); return t.length ? list.filter(x => matchQ(gText(store.get('goods', x.gid)), t)) : list; }
 function rows() {
   const D = ui.data; if (!D) return [];

@@ -24,7 +24,7 @@ function draw(el) {
   const t = ui.tab;
   if (t === 'goods') {
     col = 'goods'; label = '商品'; head = ['料號', '品名', '客料號', '廠商料號', '類別', '單位', '<span class="n">庫存</span>', '<span class="n">售價</span>', '<span class="n">進價</span>'];
-    rows = store.list('goods').filter(g => matchQ([g.code, g.name, g.alias, g.spec, g.cat, g.vcode].join(' '), q)).sort((a, b) => String(a.code || a.name).localeCompare(String(b.code || b.name))).map(g => [g, [esc(g.code), esc(g.name), esc(g.spec), esc(g.vcode), esc(g.cat), esc(g.unit), `<span class="n">${fmtQ(qtyAll(g.id))}</span>`, `<span class="n">${g.salePrice ? fmtQ(g.salePrice) : ''}</span>`, `<span class="n">${g.purPrice ? fmtQ(g.purPrice) : ''}</span>`]]);
+    rows = store.list('goods').filter(g => matchQ([g.code, g.name, g.alias, g.spec, g.spec2, g.custName, g.cat, g.vcode].filter(Boolean).join(' '), q)).sort((a, b) => String(a.code || a.name).localeCompare(String(b.code || b.name))).map(g => [g, [esc(g.code), esc(g.name), esc(g.spec), esc(g.vcode), esc(g.cat), esc(g.unit), `<span class="n">${fmtQ(qtyAll(g.id))}</span>`, `<span class="n">${g.salePrice ? fmtQ(g.salePrice) : ''}</span>`, `<span class="n">${g.purPrice ? fmtQ(g.purPrice) : ''}</span>`]]);
   } else if (t === 'customers' || t === 'suppliers') {
     col = 'contacts'; const C2 = t === 'customers'; label = C2 ? '客戶' : '供應商'; head = ['編號', '名稱', '簡稱／別名', '統編', '聯絡人', '電話', `<span class="n">${C2 ? '應收' : '應付'}餘額</span>`];
     const allC = C2 ? customers(true) : suppliers(true); offN = allC.filter(c => c.inactive).length;

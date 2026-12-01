@@ -161,7 +161,7 @@ function editPack(o) {
     onOpen(el, close) {
       let gid = d.gid || '', cid = d.cid || ''; let gtxt = $('#pk-prod', el).value, ctxt = $('#pk-cust', el).value;
       const ginfo = () => { const g = gid ? store.get('goods', gid) : null; const box = $('#pk-ginfo', el); box.innerHTML = g ? `目前庫存 ${stockBtn(g.id, Object.values(calc().stock[g.id] || {}).reduce((a, b) => a + b, 0))} ${esc(g.unit || '')}（點數字可以調整）` : ''; bindStockBtns(box, ginfo); };
-      combo($('#pk-prod', el), { items: () => store.list('goods').map(g => ({ id: g.id, label: goodsLabel(g), sub: g.unit || '', text: goodsLabel(g) + ' ' + (g.vcode || '') + ' ' + (g.alias || '') })), allowFree: true,
+      combo($('#pk-prod', el), { items: () => store.list('goods').map(g => ({ id: g.id, label: goodsLabel(g), sub: g.unit || '', text: goodsLabel(g) + ' ' + (g.vcode || '') + ' ' + (g.alias || '') + ' ' + (g.custName || '') + ' ' + (g.spec2 || '') })), allowFree: true,
         onPick: it => { gid = it.id; gtxt = $('#pk-prod', el).value; const g = store.get('goods', gid); if (g && !$('#pk-unit', el).value.trim()) $('#pk-unit', el).value = g.unit || 'PCS'; ginfo(); setTimeout(() => $('#pk-qty', el).focus(), 0); } });
       combo($('#pk-cust', el), { items: () => customers().map(c => ({ id: c.id, label: c.short || c.name, sub: c.name, text: [c.code, c.name, c.short, ...(c.aliases || [])].join(' ') })), allowFree: true, onPick: it => { cid = it.id; ctxt = $('#pk-cust', el).value; } });
       ginfo();

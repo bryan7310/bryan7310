@@ -560,3 +560,14 @@ body.pad .card { border: 1px solid var(--line); }
 .cline { display: flex; align-items: center; gap: 14px; margin: 2px 2px 8px; font-size: 13px; color: var(--muted); }
 .cline .sp { flex: 1; }
 .cline .link, .cline a { font-size: 14px; padding: 6px 0; white-space: nowrap; }
+/* 包裝排程在手機：上面固定三排——分頁（滿版）、搜尋、排序＋合併＋逾期；客戶鈕一排左右滑；「已包」放到數量下面不被完成鈕蓋住（平板不變） */
+@media (max-width: 600px) {
+  .pkbar > .chips.seg:first-child { flex: 1 1 100%; order: 0; }
+  .pkbar > .chips.seg:first-child .chip { padding: 9px 4px; font-size: 15px; }
+  .pkbar input { order: 1; font-size: 17px; padding: 11px 14px; border-radius: 12px; }
+  .pkbar > * { order: 2; }
+  .pkbar > .pksum { margin-left: auto; gap: 4px; } .pksum b { padding: 3px 7px; border-width: 1.500px; } .pkbar #pkmg { padding: 6px 8px; }
+  .pkcust { flex-wrap: nowrap; overflow-x: auto; }
+  .pkhd-q small { display: block; margin-left: 0; }
+  .pkhead { grid-template-rows: minmax(44px, auto) auto; } .pkhd-d, .pkhd-q, .pkhd-c { align-self: center; }
+}
