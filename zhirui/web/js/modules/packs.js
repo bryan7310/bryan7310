@@ -12,7 +12,7 @@ import { importPacks } from './packs_import.js';
 
 
 const SOON = 3;   // 幾天內到期算「快到了」
-const ui = { tab: 'active', q: '', cust: '', grp: new Set(), sel: new Set() };   // sel：勾選的排程（一起標包裝中、導入豐餘標籤）；   // grp：展開中的客戶（同客戶排程多的會先縮成一列）
+const ui = { tab: 'active', q: '', cust: '', grp: new Set(), sel: new Set(), sort: (() => { try { return localStorage.getItem('zr.pk.sort') === 'pn' ? 'pn' : 'due'; } catch (e) { return 'due'; } })() };   // sort：due＝照日期、pn＝照客料號由小到大（2026-12-01 使用者要的，記在這台電腦）   // sel：勾選的排程（一起標包裝中、導入豐餘標籤）；   // grp：展開中的客戶（同客戶排程多的會先縮成一列）
 const GROUP_MIN = 10;   // 同一個客戶幾筆以上先縮成一列
 const isDone = o => !!(o.steps || {}).done;
 const cn = o => o.cid ? cshort(o.cid) : (o.cust || '');
@@ -38,11 +38,14 @@ function draw(el) {
   if (ui.cust && !ccnt[ui.cust]) custs.push(ui.cust);
   for (const id of [...ui.sel]) if (!all.some(o => o.id === id && inTab(o))) ui.sel.delete(id);   // 已經不在這個分頁的（刪了、完成了）取消勾選
   const list = all.filter(o => inTab(o) && (!ui.cust || cn(o) === ui.cust) && (!q.length || matchQ([cn(o), o.cust, pname(o), pcode(o), store.get('goods', o.gid)?.alias, o.note, o.qty].join(' '), q)));
-  list.sort((a, b) => ui.tab === 'active' ? (a.due || '9').localeCompare(b.due || '9') || (a.date || '').localeCompare(b.date || '') : ((b.steps || {}).doneAt || b.date || '').localeCompare((a.steps || {}).doneAt || a.date || ''));
+  const pn = x => { const g = x.gid ? store.get('goods', x.gid) : null; return g?.spec || g?.code || pname(x); };   // 客料號（客戶給的料號，例如豐餘 AH1-00001）；沒有就用我們的料號
+  const byDate = (a, b) => ui.tab === 'active' ? (a.due || '9').localeCompare(b.due || '9') || (a.date || '').localeCompare(b.date || '') : ((b.steps || {}).doneAt || b.date || '').localeCompare((a.steps || {}).doneAt || a.date || '');
+  const byPn = (a, b) => pn(a).localeCompare(pn(b), 'zh-Hant', { numeric: true });
+  list.sort((a, b) => ui.sort === 'pn' ? byPn(a, b) || byDate(a, b) : byDate(a, b) || byPn(a, b));
   const active = all.filter(o => !isDone(o)); const late = active.filter(o => o.due && o.due < t), soon = active.filter(o => o.due && o.due >= t && daysLeft(o.due) <= SOON);
   el.innerHTML = `<div class="head"><h1>包裝螺絲排程</h1><span class="sp"></span>${tabs('pk', [['active', `進行中 ${active.length}`], ['done', '已完成']], ui.tab)}<button class="btn" id="pkImp" title="從 Excel 一次匯入多筆排程">匯入 Excel</button><button class="btn pri" id="pkNew">＋ 新增排程</button></div>
     ${ui.tab === 'active' ? `<div class="kpis k3"><div class="kpi ${late.length ? 'alert' : ''}"><span>逾期</span><b>${late.length}</b></div><div class="kpi"><span>${SOON} 天內要交</span><b>${soon.length}</b></div><div class="kpi"><span>進行中</span><b>${active.length}</b></div></div>` : ''}
-    <div class="panel"><div class="tools"><input type="search" id="pkQ" style="width:240px;flex:none" placeholder="搜尋商品、料號、客戶" value="${esc(ui.q)}"><span class="muted small nowrap">${list.length} 筆</span><div class="od-vs"><button type="button" class="od-v${ui.cust ? '' : ' on'}" data-v="">全部</button>${custs.map(v => `<button type="button" class="od-v${v === ui.cust ? ' on' : ''}" data-v="${esc(v)}">${esc(v)}<i>${ccnt[v] || 0}</i></button>`).join('')}</div></div>
+    <div class="panel"><div class="tools"><input type="search" id="pkQ" style="width:240px;flex:none" placeholder="搜尋商品、料號、客戶" value="${esc(ui.q)}"><span class="muted small nowrap">${list.length} 筆</span><select id="pkSort" style="flex:none;width:auto" title="清單怎麼排（縮起來的客戶展開後也照這個排）" aria-label="排序"><option value="due"${ui.sort === 'pn' ? '' : ' selected'}>照${ui.tab === 'active' ? '預交日期' : '完成日期'}排</option><option value="pn"${ui.sort === 'pn' ? ' selected' : ''}>照客料號小到大排</option></select><div class="od-vs"><button type="button" class="od-v${ui.cust ? '' : ' on'}" data-v="">全部</button>${custs.map(v => `<button type="button" class="od-v${v === ui.cust ? ' on' : ''}" data-v="${esc(v)}">${esc(v)}<i>${ccnt[v] || 0}</i></button>`).join('')}</div></div>
     ${ui.sel.size ? `<div class="banner info" style="margin-top:10px;display:flex;gap:8px;align-items:center;flex-wrap:wrap"><b>已勾 ${ui.sel.size} 筆</b><button class="btn" id="pkSelPack" title="這幾筆一起標成包裝中（平板、App 看得到）">一起標成「包裝中」</button><button class="btn" id="pkSelDone" title="這幾筆一起標成已完成">一起標成「已完成」</button><button class="btn pri" id="pkSelLbl" title="把這幾筆加到「標籤列印 › 豐餘標籤」，在那邊填單重、每包數量後列印">導入豐餘標籤</button><span class="sp"></span><button class="btn danger" id="pkSelDel" title="刪除勾選的排程">刪除勾選的</button><button class="btn ghost" id="pkSelNone">取消勾選</button></div>` : ''}
     <div class="tw" style="margin-top:10px"><table><thead><tr><th style="width:30px"><input type="checkbox" id="pkSelAll" ${list.length && list.every(o => ui.sel.has(o.id)) ? 'checked' : ''} title="全選目前列出來的 ${list.length} 筆（含縮起來的）" aria-label="全選"></th><th>預交日期</th><th>客戶</th><th>商品</th><th class="n">數量</th><th class="n">庫存</th><th>已包／還剩</th><th>進度</th><th>備註</th><th></th></tr></thead><tbody>${(() => { const row = (o, i) => {
       const dl = o.due ? daysLeft(o.due) : null; const st = o.steps || {};
@@ -62,8 +65,7 @@ function draw(el) {
       list.forEach((o, i) => {
         const c = cn(o); if (!fold(c)) { out += row(o, i); return; }
         if (seen.has(c)) return; seen.add(c);
-        const pn = x => { const g = x.gid ? store.get('goods', x.gid) : null; return g?.spec || g?.code || pname(x); };   // 客料號（客戶給的料號，例如豐餘 AH1-00001）；沒有就用我們的料號
-        const mem = list.map((x, k) => [x, k]).filter(([x]) => cn(x) === c).sort((a, b) => pn(a[0]).localeCompare(pn(b[0]), 'zh-Hant', { numeric: true }) || (a[0].due || '9').localeCompare(b[0].due || '9')); const open = ui.grp.has(c);   // 縮起來的客戶：展開後照料號由小到大排（2026-11-30 使用者要的）
+        const mem = list.map((x, k) => [x, k]).filter(([x]) => cn(x) === c); const open = ui.grp.has(c);   // 縮起來的客戶：展開後照上面選的排序（list 已經排好）
         const lateN = mem.filter(([x]) => x.due && !isDone(x) && x.due < t).length, soonN = mem.filter(([x]) => x.due && !isDone(x) && x.due >= t && daysLeft(x.due) <= SOON).length, doing = mem.filter(([x]) => (x.steps || {}).pack && !isDone(x)).length;
         const dues = mem.map(([x]) => x.due).filter(Boolean).sort();
         out += `<tr class="pkgrp" data-grp="${esc(c)}" style="cursor:pointer;background:var(--bg2,rgba(127,127,127,.08))"><td>${open ? `<input type="checkbox" data-selall="${esc(c)}" ${mem.every(([x]) => ui.sel.has(x.id)) ? 'checked' : ''} title="全選這家" aria-label="全選這家">` : ''}</td><td colspan="9"><b style="display:inline-block;width:1.2em">${open ? '▾' : '▸'}</b><b>${esc(c)}</b>　${mem.length} 筆${dues.length ? `　預交 ${esc(slash(dues[0]))}${dues[dues.length - 1] !== dues[0] ? ' ～ ' + esc(slash(dues[dues.length - 1])) : ''}` : ''}${lateN ? ` <span class="pill bad">逾期 ${lateN}</span>` : ''}${soonN ? ` <span class="pill warn">${SOON} 天內 ${soonN}</span>` : ''}${doing ? ` <span class="pill">包裝中 ${doing}</span>` : ''}<span class="muted small">　${open ? '點一下收起' : '點一下展開，再勾選'}</span></td></tr>`;
@@ -71,6 +73,7 @@ function draw(el) {
       });
       return out; })() || `<tr><td colspan="10" class="muted" style="text-align:center;padding:26px">${all.length || ui.q || ui.cust ? '沒有符合的排程' : '還沒有排程，按右上角「＋ 新增排程」'}</td></tr>`}</tbody></table></div></div>`;
   el.addEventListener('tab', ev => { ui.tab = ev.detail.val; draw(el); }, { once: true });
+  el.querySelector('#pkSort')?.addEventListener('change', ev => { ui.sort = ev.target.value === 'pn' ? 'pn' : 'due'; try { localStorage.setItem('zr.pk.sort', ui.sort); } catch (e) {} draw(el); });
   el.querySelectorAll('.od-v').forEach(b => b.addEventListener('click', () => { ui.cust = b.dataset.v === ui.cust ? '' : b.dataset.v; draw(el); }));
   onSearch($('#pkQ', el), v => { ui.q = v; draw(el); const i = $('#pkQ', el); i.focus(); i.setSelectionRange(i.value.length, i.value.length); });
   $('#pkNew', el).addEventListener('click', () => editPack(null));
