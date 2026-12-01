@@ -53,15 +53,25 @@ function bindYm(el, ym, set) {   // 在「全部」按 ‹ › 先回到本月
   el.querySelectorAll('button[data-ym]').forEach(b => b.addEventListener('click', () => set(b.dataset.ym === 'all' ? '' : ym ? shiftMonth(ym, +b.dataset.ym) : thisMonth())));
   $('input[data-ym]', el).addEventListener('change', ev => set(ev.target.value));
 }
+// 標「不開」的銷貨單（含當月銷貨退回、舊系統的）：照結帳月、同一個客戶加總成一列（2026-12-01 使用者要的，列在手寫本發票下面）
+function noInvGroups(ym) {
+  const C = calc(); const m = new Map();
+  const bs = [...C.bills.filter(b => (b.type === 'SALE' || isRet(b)) && !b.hist && b.noInv && !b.invNo && (b.date || '') >= '2026-11-01'), ...histAR().filter(b => (b.type === 'SALE' || isRet(b)) && b.noInv && !b.invNo && saleYm(b) >= HIST_FROM)];
+  for (const b of bs) { const y = saleYm(b); if (ym && y !== ym) continue; const k = y + '|' + (b.cid || (b.retail ? 'retail' : 'b:' + b.id)); if (!m.has(k)) m.set(k, { key: k, ym: y, cid: b.cid || '', bills: [] }); m.get(k).bills.push(b); }
+  return [...m.values()].map(g => { g.bills.sort((a, b) => (a.date || '').localeCompare(b.date || '') || String(a.no).localeCompare(String(b.no))); g.net = sumNet(g.bills); g.name = C.ct[g.cid]?.name || (g.bills[0].retail ? '門市銷售' : '（沒有客戶）'); return g; }).sort((a, b) => b.ym.localeCompare(a.ym) || b.net - a.net);
+}
 function drawList(el) {
   const q = qTerms(ui.q);
   const list = store.list('invoices').filter(i => (!ui.ym || (i.date || '').startsWith(ui.ym)) && (!q.length || matchQ([i.no, i.name, i.buyer].join(' '), q))).sort((a, b) => String(b.no).localeCompare(String(a.no)) || (b.date || '').localeCompare(a.date || ''));   // 發票號碼大到小
   const main = list.filter(i => !i.hand), hands = list.filter(i => i.hand);   // 手寫本開的發票另外列在最下面
   const [s, e, pg] = pager('iv', main.length, ui.page);
   const hLive = hands.filter(i => !i.void); const hU = hLive.reduce((a, i) => a + (+i.untaxed || 0), 0), hT = hLive.reduce((a, i) => a + (+i.tax || 0), 0);
+  const C = calc(); const skips = noInvGroups(ui.ym).filter(g => !q.length || matchQ([g.name, C.ct[g.cid]?.taxId, ...g.bills.map(b => b.no)].join(' '), q));
+  const skN = skips.reduce((a, g) => a + g.bills.length, 0), skU = skips.reduce((a, g) => a + g.net, 0);
+  const skHtml = skips.length ? `<h3 style="margin:18px 0 0;font-size:15px">不開發票 <span class="muted small" style="font-weight:400">${skips.length} 個客戶・銷貨單 ${skN} 張・未稅 ${money(skU)}・在「待開發票」按「不開」的；照結帳月（上月 26 日～本月 25 日）列，不算在上面的發票合計裡</span></h3><div class="tw" style="margin-top:6px"><table><thead><tr>${ui.ym ? '' : '<th>結帳月</th>'}<th>客戶</th><th>統編</th><th>銷貨單</th><th class="n">張數</th><th class="n">未稅</th><th></th></tr></thead><tbody>${skips.map(g => { const c = C.ct[g.cid]; return `<tr>${ui.ym ? '' : `<td class="nowrap">${esc(ymLabel(g.ym))}</td>`}<td style="min-width:9em">${esc(g.cid ? cshort(g.cid) : g.name)}${c?.monthEnd ? ' <span class="pill warn">整月結</span>' : ''}</td><td class="mono ${c?.taxId ? '' : 'muted'}">${esc(c?.taxId || '（無）')}</td><td class="small" style="white-space:normal;max-width:34em">${g.bills.map(b => `<a href="#" class="mono" data-open="${b.id}" title="${esc(slash(b.date))}　${isRet(b) ? '銷貨退回 ' : '未稅 '}${money(sNet(b))}"${isRet(b) ? ' style="color:var(--bad)"' : ''}>${esc(b.no)}${isRet(b) ? '（退）' : ''}${b.hist ? '<span class="muted">舊</span>' : ''}</a>`).join('、')}<div class="muted">${esc(slash(g.bills[0].date).slice(5))}${g.bills.length > 1 ? '～' + esc(slash(g.bills[g.bills.length - 1].date).slice(5)) : ''}</div></td><td class="n">${g.bills.length}</td><td class="n">${money(g.net)}</td><td class="nowrap"><button class="btn xs ghost" data-unskip="${esc(g.key)}" title="取消「不開」，放回待開發票">改回待開</button></td></tr>`; }).join('')}</tbody></table></div>` : '';
   const live = list.filter(i => !i.void); const sumU = live.reduce((a, i) => a + (+i.untaxed || 0), 0), sumT = live.reduce((a, i) => a + (+i.tax || 0), 0);   // 作廢的不算金額
   el.innerHTML = `<div class="panel"><div class="tools">${ymBar(ui.ym)}<input type="search" id="ivQ" placeholder="搜尋發票號碼、買受人、統編" value="${esc(ui.q)}"><span class="muted small">${list.length} 張・銷售額 ${money(sumU)}・稅 ${money(sumT)}・合計 ${money(sumU + sumT)}</span><span class="sp"></span><button class="btn sm" id="ivPrintAll" ${list.length ? '' : 'disabled'}>列印本月明細</button></div>
-    <div class="tw" style="margin-top:10px"><table><thead><tr><th>日期</th><th>發票號碼</th><th>買受人</th><th>統編</th><th class="n">銷售額</th><th class="n">稅額</th><th class="n">總計</th><th>來源</th><th></th></tr></thead><tbody>${main.slice(s, e).map(ivRow).join('') || `<tr><td colspan="9"><div class="empty"><b>${hands.length ? '這個月沒有立即開的發票' : '這個月沒有發票'}</b></div></td></tr>`}</tbody></table></div>${pg}${hands.length ? `<h3 style="margin:18px 0 0;font-size:15px">手寫本發票 <span class="muted small" style="font-weight:400">${hands.length} 張・銷售額 ${money(hU)}・稅 ${money(hT)}・合計 ${money(hU + hT)}・手機「拍照上傳 › 銷項發票」或「立即開發票」勾手寫本登記的</span></h3><div class="tw" style="margin-top:6px"><table><thead><tr><th>日期</th><th>發票號碼</th><th>買受人</th><th>統編</th><th class="n">銷售額</th><th class="n">稅額</th><th class="n">總計</th><th>來源</th><th></th></tr></thead><tbody>${hands.map(ivRow).join('')}</tbody></table></div>` : ''}</div>`;
+    <div class="tw" style="margin-top:10px"><table><thead><tr><th>日期</th><th>發票號碼</th><th>買受人</th><th>統編</th><th class="n">銷售額</th><th class="n">稅額</th><th class="n">總計</th><th>來源</th><th></th></tr></thead><tbody>${main.slice(s, e).map(ivRow).join('') || `<tr><td colspan="9"><div class="empty"><b>${hands.length ? '這個月沒有立即開的發票' : '這個月沒有發票'}</b></div></td></tr>`}</tbody></table></div>${pg}${hands.length ? `<h3 style="margin:18px 0 0;font-size:15px">手寫本發票 <span class="muted small" style="font-weight:400">${hands.length} 張・銷售額 ${money(hU)}・稅 ${money(hT)}・合計 ${money(hU + hT)}・手機「拍照上傳 › 銷項發票」或「立即開發票」勾手寫本登記的</span></h3><div class="tw" style="margin-top:6px"><table><thead><tr><th>日期</th><th>發票號碼</th><th>買受人</th><th>統編</th><th class="n">銷售額</th><th class="n">稅額</th><th class="n">總計</th><th>來源</th><th></th></tr></thead><tbody>${hands.map(ivRow).join('')}</tbody></table></div>` : ''}${skHtml}</div>`;
   bindYm(el, ui.ym, v => { ui.ym = v; ui.page = 0; drawList(el); });
   onSearch($('#ivQ', el), v => { ui.q = v; ui.page = 0; drawList(el); const i = $('#ivQ', el); i.focus(); i.setSelectionRange(i.value.length, i.value.length); });
   el.querySelectorAll('[data-page]').forEach(b => b.addEventListener('click', () => { ui.page = +b.dataset.to; drawList(el); }));
@@ -71,6 +81,14 @@ function drawList(el) {
   el.querySelectorAll('[data-print]').forEach(b => b.addEventListener('click', () => printInvoices([store.get('invoices', b.dataset.print)], 'form')));
   el.querySelectorAll('[data-rm]').forEach(b => b.addEventListener('click', () => removeInvoice(b.dataset.rm)));
   $('#ivPrintAll', el).addEventListener('click', () => printInvoices(list, 'list'));
+  el.querySelectorAll('[data-open]').forEach(a => a.addEventListener('click', ev => { ev.preventDefault(); const hb = histAR().find(x => x.id === a.dataset.open); if (hb) histView(hb, () => histAR()); else openBill(null, a.dataset.open); }));
+  el.querySelectorAll('[data-unskip]').forEach(b => b.addEventListener('click', async () => {
+    const g = skips.find(x => x.key === b.dataset.unskip); if (!g) return;
+    if (!(await confirm(`${g.name} 這 ${g.bills.length} 張（未稅 ${money(g.net)}）改回待開發票？`))) return;
+    const ops = g.bills.filter(x => !x.hist).map(x => ({ col: 'bills', id: x.id, data: { ...store.get('bills', x.id), noInv: false } }));
+    try { await markHist(g.bills.filter(x => x.hist).map(x => x.id), { noInv: false }); if (ops.length) await store.batch(ops); toast('已改回待開發票'); } catch (e) { toast('儲存失敗：' + e.message); }
+    if (el.isConnected) drawList(el);
+  }));
 }
 // 這張銷貨單算哪個月：有指定應收月份的照指定；客戶資料勾「整月結」的照日曆月（1 日～月底，目前只有豐民）；其他 25 日結
 const billYm = saleYm;
