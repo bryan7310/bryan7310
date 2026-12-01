@@ -17,7 +17,7 @@ function bindTypeBar(el) {
 // 如陽標籤：品名去掉 ⊕Θ 等符號（「⊕皿頭螺絲4*10」→「皿頭螺絲」）；規格補 M 和 L（4*10 → M4*10L）
 const ryName = name => genName(name).replace(/^[^\p{L}\p{N}]+/u, '');
 const rySpec = name => { let x = genSpec(name).spec; if (/^\d+(\.\d+)?\*/.test(x)) x = 'M' + x; if (/^M[\d.]+\*[\d.]+$/.test(x)) x += 'L'; return x; };
-const ui = { tab: 'fy', cust: 'fy', date: today(), genMode: 'goods', genF: { q: '', name: '', spec: '', qty: '', unit: 'PCS', copies: '1' } };
+const ui = { tab: 'fy', cust: 'fy', date: today(), genMode: 'goods', genF: { q: '', name: '', spec: '', qty: '', unit: 'PCS', copies: '1', wt: '' } };
 const cfg = () => store.setting('labels');
 const size = () => cfg().size || '54';
 export default {
@@ -26,11 +26,12 @@ export default {
   onChange(ch) { if (this.el?.isConnected && (ch.has('labels') || ch.has('settings'))) draw(this.el); },
   badge() { return { cnt: store.list('labels').length }; },
 };
-// 品名中的數字：「盤頭內六角單階螺絲4*10 耐落」→ 4*10
+// 品名中的數字：「盤頭內六角單階螺絲4*10 耐落」→ 4*10；「法蘭螺帽M3 白鐵」→ M3
 export function lblNum(name) {
   const s = String(name || '').replace(/[＊×xX]/g, '*').replace(/／/g, '/');
   const m = s.match(/\d+(?:\.\d+)?(?:\/\d+)?(?:-\d+(?:\/\d+)?)?(?:\s*\*\s*\d+(?:\.\d+)?(?:\/\d+)?(?:-\d+(?:\/\d+)?)?)+/);
-  if (m) return m[0].replace(/\s+/g, ''); const n = s.match(/\d+(?:\.\d+)?(?:\/\d+)?/); return n ? n[0] : '';
+  const r = m || s.match(/\d+(?:\.\d+)?(?:\/\d+)?/); if (!r) return '';
+  return (/[MmＭｍ]/.test(s[r.index - 1] || '') ? 'M' : '') + r[0].replace(/\s+/g, '');   // 數字前面是 M 就留著（法蘭螺帽M3 → M3；2026-12-01 使用者要的）
 }
 const kg = n => String(Math.round(n * 1000) / 1000);
 // 依每包數量拆成多張：28000 支、每包 3000 → 9 張 3000、1 張 1000
@@ -61,14 +62,14 @@ function draw(el) {
       <div class="panel" style="display:grid;gap:10px"><div class="ptitle">新增一般標籤</div>
         ${tabs('gm', [['goods', '從商品帶入'], ['manual', '自己填']], ui.genMode)}
         ${ui.genMode === 'goods' ? `<div class="f" style="max-width:640px"><label for="gen-q">找商品（料號、品名、規格，多個字用空白隔開）</label><div class="combo"><input id="gen-q" value="${esc(F.q)}" placeholder="例如：喇叭 8#"></div></div>` : ''}
-        <div class="tools" style="align-items:flex-end">${fld('name', '品名', '')}${fld('spec', '規格', '')}${fld('qty', '數量', '例如 5000', 'inputmode="numeric"')}${fld('unit', '單位', 'PCS')}${fld('copies', '張數', '1', 'type="number" min="1"')}<button class="btn pri" id="genAdd">加入</button></div></div>
+        <div class="tools" style="align-items:flex-end">${fld('name', '品名', '')}${fld('spec', '規格', '')}${fld('qty', '數量', '例如 5000', 'inputmode="numeric"')}${fld('unit', '單位', 'PCS')}${fld('wt', '單重 g', '可不填', 'inputmode="decimal" title="每支幾公克。有填，標籤上多印一行「單重」；不填就不印"')}${fld('copies', '張數', '1', 'type="number" min="1"')}<button class="btn pri" id="genAdd">加入</button></div></div>
       <div class="panel" style="display:grid;gap:10px"><div class="tools"><div class="f" style="width:160px"><label for="lbl-date">打印日期</label><input type="date" id="lbl-date" value="${ui.date}"></div>${sizeSel}<span class="sp"></span>${items.length ? '<button class="btn" id="lblClear">清空一般標籤</button>' : ''}<button class="btn pri" id="lblPrint" ${items.length ? '' : 'disabled'}>列印 ${total} 張</button></div>
-        <div class="tw"><table><thead><tr><th>品名</th><th>規格</th><th>數量</th><th>單位</th><th class="n">張數</th><th></th></tr></thead><tbody>${items.map(it => `<tr>${['name', 'spec', 'qty', 'unit'].map(k => `<td><input data-gi="${k}" data-id="${it.id}" value="${esc(it[k] ?? '')}" style="width:${k === 'name' ? 200 : k === 'spec' ? 160 : 90}px;border:1px solid var(--line);border-radius:6px;padding:4px 6px"></td>`).join('')}<td class="n"><input data-gi="copies" data-id="${it.id}" type="number" min="1" value="${esc(it.copies)}" class="num" style="width:70px;border:1px solid var(--line);border-radius:6px;padding:4px 6px"></td><td><button class="btn xs" data-del="${it.id}">✕</button></td></tr>`).join('') || '<tr><td colspan="6"><div class="empty"><b>還沒有要印的標籤</b>在上面選商品或自己填，按「加入」。</div></td></tr>'}</tbody></table></div></div>`;
+        <div class="tw"><table><thead><tr><th>品名</th><th>規格</th><th>數量</th><th>單位</th><th>單重 g</th><th class="n">張數</th><th></th></tr></thead><tbody>${items.map(it => `<tr>${['name', 'spec', 'qty', 'unit', 'wt'].map(k => `<td><input data-gi="${k}" data-id="${it.id}" value="${esc(it[k] ?? '')}" style="width:${k === 'name' ? 200 : k === 'spec' ? 160 : 90}px;border:1px solid var(--line);border-radius:6px;padding:4px 6px"></td>`).join('')}<td class="n"><input data-gi="copies" data-id="${it.id}" type="number" min="1" value="${esc(it.copies)}" class="num" style="width:70px;border:1px solid var(--line);border-radius:6px;padding:4px 6px"></td><td><button class="btn xs" data-del="${it.id}">✕</button></td></tr>`).join('') || '<tr><td colspan="7"><div class="empty"><b>還沒有要印的標籤</b>在上面選商品或自己填，按「加入」。</div></td></tr>'}</tbody></table></div></div>`;
     el.addEventListener('tab', ev => { if (ev.detail.key === 'lt') { ui.tab = tabOf(ev.detail.val); } else { ui.genMode = ev.detail.val; } draw(el); }, { once: true }); bindTypeBar(el);
     el.querySelectorAll('[data-gen]').forEach(i => i.addEventListener('input', () => { F[i.dataset.gen] = i.value; }));
     el.querySelectorAll('[data-gen]').forEach(i => i.addEventListener('keydown', ev => { if (ev.key === 'Enter' && !ev.isComposing) { ev.preventDefault(); $('#genAdd', el).click(); } }));
-    if ($('#gen-q', el)) combo($('#gen-q', el), { items: () => store.list('goods').map(g => ({ id: g.id, label: goodsLabel(g), sub: g.unit || '', text: goodsLabel(g) + ' ' + (g.alias || '') })), onPick: it => { const g = store.get('goods', it.id); F.q = goodsLabel(g); F.name = genName(g.name); F.spec = genSpec(g.name).spec; F.unit = !g.unit || String(g.unit).toUpperCase() === 'PCS' ? 'PCS' : g.unit; draw(el); setTimeout(() => $('#gen-qty', el)?.focus(), 0); } });
-    $('#genAdd', el).onclick = async () => { if (!F.name.trim() && !F.spec.trim() && !F.qty.trim()) return toast('請至少填一個欄位'); await store.save('labels', uid('L'), { type: 'gen', name: F.name.trim(), spec: F.spec.trim(), qty: F.qty.trim(), unit: (F.unit || '').trim(), copies: String(Math.max(1, Math.round(+F.copies || 1))), at: Date.now() }); Object.assign(F, { q: '', name: '', spec: '', qty: '', unit: 'PCS', copies: '1' }); draw(el); setTimeout(() => $(ui.genMode === 'goods' ? '#gen-q' : '#gen-name', el)?.focus(), 0); };
+    if ($('#gen-q', el)) combo($('#gen-q', el), { items: () => store.list('goods').map(g => ({ id: g.id, label: goodsLabel(g), sub: g.unit || '', text: goodsLabel(g) + ' ' + (g.alias || '') })), onPick: it => { const g = store.get('goods', it.id); F.q = goodsLabel(g); F.name = genName(g.name); F.spec = genSpec(g.name).spec; F.unit = !g.unit || String(g.unit).toUpperCase() === 'PCS' ? 'PCS' : g.unit; F.wt = +g.wt > 0 ? String(+g.wt) : ''; draw(el); setTimeout(() => $('#gen-qty', el)?.focus(), 0); } });
+    $('#genAdd', el).onclick = async () => { if (!F.name.trim() && !F.spec.trim() && !F.qty.trim()) return toast('請至少填一個欄位'); await store.save('labels', uid('L'), { type: 'gen', name: F.name.trim(), spec: F.spec.trim(), qty: F.qty.trim(), unit: (F.unit || '').trim(), wt: String(F.wt || '').trim(), copies: String(Math.max(1, Math.round(+F.copies || 1))), at: Date.now() }); Object.assign(F, { q: '', name: '', spec: '', qty: '', unit: 'PCS', wt: '', copies: '1' }); draw(el); setTimeout(() => $(ui.genMode === 'goods' ? '#gen-q' : '#gen-name', el)?.focus(), 0); };
     $('#lblPrint', el).onclick = () => printGen(items);
   } else {
     let total = 0; items.forEach(it => t === 'sq' ? total += sqCount(it) : split(it).forEach(s => total += s.n));
@@ -77,16 +78,30 @@ function draw(el) {
     const C = calc();
     el.innerHTML = `<div class="head"><h1>標籤列印</h1><span class="sp"></span>${typeBar(t)}</div>${addrBar()}
       ${!LBL_READY[t] ? `<div class="banner">${esc(name)}的格式還沒定義。告訴我這種標籤要印哪些欄位和版面，就可以開始使用；已導入的商品會先保留在這裡。</div>` : ''}
-      <div class="panel" style="display:grid;gap:10px"><div class="tools"><div class="f" style="width:160px"><label for="lbl-date">交貨日期</label><input type="date" id="lbl-date" value="${ui.date}"></div>${t === 'fy' ? `<div class="f" style="width:130px"><label for="lbl-vendor">廠商代號</label><input id="lbl-vendor" value="${esc(cfg().vendor || '501823')}"></div>` : ''}${t === 'sq' ? `<div class="f" style="width:110px"><label for="sq-vendor">廠商代號</label><input id="sq-vendor" value="${esc(cfg().sqVendor || '5B0001')}"></div><div class="f" style="width:130px"><label for="sq-which">箱別</label><select id="sq-which">${[['both', '內箱＋外箱'], ['in', '只印內箱'], ['out', '只印外箱']].map(([k, v]) => `<option value="${k}" ${sqWhich() === k ? 'selected' : ''}>${v}</option>`).join('')}</select></div><div class="f" style="width:320px"><label for="sq-qr">QR 碼內容</label><input id="sq-qr" value="${esc(cfg().sqQr || SQ_QR)}" title="可用：{料號} {品名} {數量} {箱號} {總箱數} {箱別} {廠商} {日期} {採購單號}"></div>` : sizeSel}<span class="muted small" style="align-self:flex-end">在銷貨單按「標籤」勾選商品導入。${t === 'ry' ? '日期印在標籤上。' : ''}</span><span class="sp"></span>${items.length ? `<button class="btn" id="lblClear">清空${esc(name)}</button>` : ''}${LBL_READY[t] ? `<button class="btn pri" id="lblPrint" ${items.length ? '' : 'disabled'}>列印 <span id="lblTotal">${total}</span> 張</button>` : ''}</div>
+      <div class="panel" style="display:grid;gap:10px"><div class="tools"><div class="f" style="width:160px"><label for="lbl-date">交貨日期</label><input type="date" id="lbl-date" value="${ui.date}"></div>${t === 'fy' ? `<div class="f" style="width:130px"><label for="lbl-vendor">廠商代號</label><input id="lbl-vendor" value="${esc(cfg().vendor || '501823')}"></div>` : ''}${t === 'sq' ? `<div class="f" style="width:110px"><label for="sq-vendor">廠商代號</label><input id="sq-vendor" value="${esc(cfg().sqVendor || '5B0001')}"></div><div class="f" style="width:130px"><label for="sq-which">箱別</label><select id="sq-which">${[['both', '內箱＋外箱'], ['in', '只印內箱'], ['out', '只印外箱']].map(([k, v]) => `<option value="${k}" ${sqWhich() === k ? 'selected' : ''}>${v}</option>`).join('')}</select></div><div class="f" style="width:320px"><label for="sq-qr">QR 碼內容</label><input id="sq-qr" value="${esc(cfg().sqQr || SQ_QR)}" title="可用：{料號} {品名} {數量} {箱號} {總箱數} {箱別} {廠商} {日期} {採購單號}"></div>` : sizeSel}<span class="muted small" style="align-self:flex-end">在銷貨單按「標籤」勾選商品導入，或在下面自己選商品。${t === 'ry' ? '日期印在標籤上。' : ''}</span><span class="sp"></span>${items.length ? `<button class="btn" id="lblClear">清空${esc(name)}</button>` : ''}${LBL_READY[t] ? `<button class="btn pri" id="lblPrint" ${items.length ? '' : 'disabled'}>列印 <span id="lblTotal">${total}</span> 張</button>` : ''}</div>
+        <div class="f" style="max-width:640px"><label for="cl-q">自己選商品加入（料號、品名、客料號，多個字用空白隔開）</label><div class="combo"><input id="cl-q" placeholder="選了就加到下面，再填單號、數量"></div></div>
         <div class="tw"><table><thead><tr><th>銷貨單／商品</th>${TF.map(f => `<th>${f[1]}</th>`).join('')}${NF.map(f => `<th class="n">${f[1]}</th>`).join('')}<th>會印出</th><th></th></tr></thead><tbody>
-        ${items.map(it => `<tr><td class="muted small">${esc(it.billNo || '')}<br>${esc(it.name || '')}</td>${TF.map(([k, , w]) => `<td><input data-f="${k}" data-id="${it.id}" value="${esc(it[k] ?? '')}" style="width:${w}px;border:1px solid var(--line);border-radius:6px;padding:4px 6px"></td>`).join('')}${NF.map(([k, , ph, at]) => `<td class="n"><input data-f="${k}" data-id="${it.id}" type="number" ${at} value="${esc(it[k] ?? '')}" placeholder="${ph}" class="num" style="width:90px;border:1px solid var(--line);border-radius:6px;padding:4px 6px"></td>`).join('')}<td id="lp-${it.id}" class="small nowrap">${plan(it)}</td><td><button class="btn xs" data-del="${it.id}">✕</button></td></tr>`).join('') || `<tr><td colspan="${TF.length + NF.length + 3}"><div class="empty"><b>還沒有要印的標籤</b>打開一張銷貨單，按下方「標籤」，勾選要印的商品後導入。</div></td></tr>`}</tbody></table></div></div>`;
+        ${items.map(it => `<tr><td class="muted small">${esc(it.billNo || '')}<br>${esc(it.name || '')}</td>${TF.map(([k, , w]) => `<td><input data-f="${k}" data-id="${it.id}" value="${esc(it[k] ?? '')}" style="width:${w}px;border:1px solid var(--line);border-radius:6px;padding:4px 6px"></td>`).join('')}${NF.map(([k, , ph, at]) => `<td class="n"><input data-f="${k}" data-id="${it.id}" type="number" ${at} value="${esc(it[k] ?? '')}" placeholder="${ph}" class="num" style="width:90px;border:1px solid var(--line);border-radius:6px;padding:4px 6px"></td>`).join('')}<td id="lp-${it.id}" class="small nowrap">${plan(it)}</td><td><button class="btn xs" data-del="${it.id}">✕</button></td></tr>`).join('') || `<tr><td colspan="${TF.length + NF.length + 3}"><div class="empty"><b>還沒有要印的標籤</b>在上面選商品加入；或打開一張銷貨單，按下方「標籤」，勾選要印的商品後導入。</div></td></tr>`}</tbody></table></div></div>`;
     el.addEventListener('tab', ev => { ui.tab = tabOf(ev.detail.val); draw(el); }, { once: true }); bindTypeBar(el);
+    // 自己選商品加入（2026-12-01 使用者要的）：不用先開銷貨單；帶出的欄位跟銷貨單導入一樣，單號、數量自己填
+    combo($('#cl-q', el), { items: () => store.list('goods').map(g => ({ id: g.id, label: goodsLabel(g), sub: g.unit || '', text: goodsLabel(g) + ' ' + (g.alias || '') })), onPick: async pk => {
+      const g = store.get('goods', pk.id); if (!g) return; const id = uid('L'); const pcs = !g.unit || String(g.unit).toUpperCase() === 'PCS';
+      await store.save('labels', id, { type: t, gid: g.id, billNo: '', name: g.name, pn: String(g.spec || ''), spec: t === 'ry' ? rySpec(g.name) : lblNum(g.name), ...(t === 'sq' ? { nm: g.custName || g.name, unit: pcs ? '支' : g.unit, inn: g.sqIn || '', out: g.sqOut || '' } : {}), ...(t === 'ry' ? { nm: g.custName || ryName(g.name), unit: pcs ? 'PCS' : g.unit } : {}), po: '', qty: '', wt: g.wt || '', pack: g.pack || '', at: Date.now() });
+      draw(el); setTimeout(() => el.querySelector(`[data-id="${id}"][data-f="${t === 'ry' ? 'qty' : 'po'}"]`)?.focus(), 0);
+    } });
     $('#lbl-vendor', el)?.addEventListener('change', ev => store.saveSetting('labels', { ...cfg(), vendor: ev.target.value.trim() }));
     el.querySelectorAll('[data-f]').forEach(inp => inp.addEventListener('change', async () => {
       const it = store.get('labels', inp.dataset.id); if (!it) return; const k = inp.dataset.f; const d = { ...it, [k]: inp.value }; delete d.id;
       const ops = [{ col: 'labels', id: it.id, data: d }];
       if (it.gid && (k === 'wt' || k === 'pack' || k === 'inn' || k === 'out')) { const g = store.get('goods', it.gid); if (g) { const gd = { ...g, [{ wt: 'wt', pack: 'pack', inn: 'sqIn', out: 'sqOut' }[k]]: +inp.value || 0 }; delete gd.id; ops.push({ col: 'goods', id: g.id, data: gd }); } }
       await store.batch(ops);
+    }));
+    // 邊打邊算：數量、每包數量還沒離開欄位，「會印出」和列印張數就先照畫面上的數字更新（2026-12-01：使用者打完每包數量還看到 1 張）
+    const live = it => { const d = { ...it }; el.querySelectorAll(`[data-f][data-id="${it.id}"]`).forEach(i => { d[i.dataset.f] = i.value; }); return d; };
+    el.querySelectorAll('[data-f]').forEach(inp => inp.addEventListener('input', () => {
+      const it = items.find(x => x.id === inp.dataset.id); const c = it && el.querySelector('#lp-' + CSS.escape(it.id)); if (c) c.innerHTML = plan(live(it));
+      let n = 0; items.forEach(x => { const d = live(x); if (t === 'sq') n += sqCount(d); else split(d).forEach(s => n += s.n); });
+      const b = $('#lblTotal', el); if (b) b.textContent = String(n);
     }));
     $('#lblPrint', el)?.addEventListener('click', () => t === 'sq' ? printSq(items) : t === 'ry' ? printRy(items) : printFy(items));
     $('#sq-vendor', el)?.addEventListener('change', ev => store.saveSetting('labels', { ...cfg(), sqVendor: ev.target.value.trim() }));
@@ -214,11 +229,11 @@ async function printSq(items) {
 }
 function printGen(items) {
   const dd = String(ui.date || today()).split('-'); const d = `${dd[0]}/${+dd[1]}/${+dd[2]}`; let html = '';
-  for (const it of items) for (let k = 0; k < Math.max(0, Math.round(+it.copies || 0)); k++) html += `<div class="lb"><div><b>品名:</b>${esc(it.name)}</div><div><b>規格:</b>${esc(it.spec)}</div><div><b>數量:</b>${esc(it.qty)}${it.unit ? `<span class="u">${esc(it.unit)}</span>` : ''}</div><div><b>日期:</b>${esc(d)}</div></div>`;
+  for (const it of items) for (let k = 0; k < Math.max(0, Math.round(+it.copies || 0)); k++) html += `<div class="lb${String(it.wt || '').trim() ? ' lb5' : ''}"><div><b>品名:</b>${esc(it.name)}</div><div><b>規格:</b>${esc(it.spec)}</div><div><b>數量:</b>${esc(it.qty)}${it.unit ? `<span class="u">${esc(it.unit)}</span>` : ''}</div>${String(it.wt || '').trim() ? `<div><b>單重:</b>${esc(String(it.wt).trim())}<span class="u">g</span></div>` : ''}<div><b>日期:</b>${esc(d)}</div></div>`;
   if (!html) return toast('張數都是 0，沒有可列印的標籤');
   const [css, tip] = sized(`@page{size:50mm 40mm;margin:0}*{box-sizing:border-box}body{margin:0;color:#000;font-family:"PMingLiU","MingLiU","新細明體","細明體","Noto Serif TC","Songti TC",serif}
 .lb{width:50mm;height:40mm;padding:3mm 1.8mm 3mm;display:grid;grid-template-rows:repeat(4,1fr);align-items:center;page-break-after:always;overflow:hidden;line-height:1}.lb:last-child,.lb:not(:has(~ .lb)){page-break-after:auto}@media screen{.lb{border:1px dashed #999;margin:4mm;display:inline-grid;vertical-align:top}}
-.lb>div{white-space:nowrap;overflow:hidden;font-size:17pt;transform-origin:left center}.lb b{font-weight:normal}.lb .u{margin-left:5mm}`, '列印方式：按 Ctrl+P，紙張選 5 × 4 cm 標籤（寬 50 mm、高 40 mm），邊界「無」，縮放 100%。');
+.lb>div{white-space:nowrap;overflow:hidden;font-size:17pt;transform-origin:left center}.lb b{font-weight:normal}.lb .u{margin-left:5mm}.lb.lb5{grid-template-rows:repeat(5,1fr);padding-top:2mm;padding-bottom:2mm}.lb.lb5>div{font-size:15pt}.lb.lb5 .u{margin-left:2mm}`, '列印方式：按 Ctrl+P，紙張選 5 × 4 cm 標籤（寬 50 mm、高 40 mm），邊界「無」，縮放 100%。');
   outPrint(`一般標籤 ${d}`, css, html + FIT, { tip });
 }
 // ---------- 標籤機軟體：嵌入霹靂系統的標籤機（樣板設計、匯入 NiceLabel .lbl、條碼／QR、流水號） ----------

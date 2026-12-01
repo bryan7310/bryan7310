@@ -32,11 +32,12 @@ export function packInfo(o) {
   return { wt, pack, bags, tail, full: bags, total, need, left, got };
 }
 
-/** 品名中的數字：「盤頭內六角單階螺絲4*10 耐落」→ 4*10（跟標籤列印 labels.js 的 lblNum 一樣，放這裡給 App 用） */
+/** 品名中的數字：「盤頭內六角單階螺絲4*10 耐落」→ 4*10；「法蘭螺帽M3 白鐵」→ M3（跟標籤列印 labels.js 的 lblNum 一樣，放這裡給 App 用） */
 function nameNum(name) {
   const s = String(name || '').replace(/[＊×xX]/g, '*').replace(/／/g, '/');
   const m = s.match(/\d+(?:\.\d+)?(?:\/\d+)?(?:-\d+(?:\/\d+)?)?(?:\s*\*\s*\d+(?:\.\d+)?(?:\/\d+)?(?:-\d+(?:\/\d+)?)?)+/);
-  if (m) return m[0].replace(/\s+/g, ''); const n = s.match(/\d+(?:\.\d+)?(?:\/\d+)?/); return n ? n[0] : '';
+  const r = m || s.match(/\d+(?:\.\d+)?(?:\/\d+)?/); if (!r) return '';
+  return (/[MmＭｍ]/.test(s[r.index - 1] || '') ? 'M' : '') + r[0].replace(/\s+/g, '');   // 數字前面是 M 就留著（法蘭螺帽M3 → M3；2026-12-01 使用者要的）
 }
 /** 排程備註裡的採購單號（匯入時寫成「採購單 3200086817」） */
 export const packPo = o => (/採購單\s*([0-9A-Za-z\-]+)/.exec(String(o?.note || '')) || [])[1] || '';
