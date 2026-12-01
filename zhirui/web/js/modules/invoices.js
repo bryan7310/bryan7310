@@ -47,6 +47,12 @@ function draw(el) {
 /** 發票清單的一列（立即開、手寫本共用） */
 const ivSrc = i => (i.hand ? (i.billId ? '手寫本・銷貨單' : '手寫本') : i.billId ? '銷貨單' : i.legacy ? '匯入' : '立即開') + (i.billIds?.length > 1 ? ` ${i.billIds.length} 張` : '');
 const ivRow = i => `<tr class="row" data-no="${esc(i.no)}"><td class="nowrap">${esc(slash(i.date))}</td><td class="mono">${esc(i.no)}${i.void ? ' <span class="pill bad">作廢</span>' : ''}</td><td style="min-width:9em"><a href="#" data-who="${esc(i.no)}" title="看這個客戶今年的發票">${esc(i.cid ? cshort(i.cid) : i.name)}</a></td><td class="mono">${esc(i.buyer || '')}</td><td class="n">${money(i.untaxed)}</td><td class="n">${money(i.tax)}</td><td class="n">${money(total(i))}</td><td class="muted small">${ivSrc(i)}${i.note ? `<div title="${esc(i.note)}">${esc(i.note)}</div>` : ''}${i.photo || i.files?.length ? ` <button type="button" class="link" data-edit="${esc(i.no)}" title="點開這張發票看附件">📎 附件 ${(i.photo ? 1 : 0) + (i.files?.length || 0)}</button>` : ''}</td><td class="nowrap"><button class="btn xs" data-edit="${esc(i.no)}">修改</button>${i.hand ? '' : ` <button class="btn xs" data-print="${esc(i.no)}">套印</button>`} <button class="btn xs ghost" data-rm="${esc(i.no)}" style="color:var(--bad)">刪除</button></td></tr>`;
+/** 月份選擇：銷項、進項共用（‹ 月份 › 全部，跟傳真紀錄一樣）；ym 空白＝全部 */
+const ymBar = ym => `<button type="button" class="btn sm" data-ym="-1" title="上個月">‹</button><input type="month" data-ym="in" value="${esc(ym)}"><button type="button" class="btn sm" data-ym="1" title="下個月">›</button><button type="button" class="btn sm ${ym ? '' : 'pri'}" data-ym="all">全部</button>`;
+function bindYm(el, ym, set) {   // 在「全部」按 ‹ › 先回到本月
+  el.querySelectorAll('button[data-ym]').forEach(b => b.addEventListener('click', () => set(b.dataset.ym === 'all' ? '' : ym ? shiftMonth(ym, +b.dataset.ym) : thisMonth())));
+  $('input[data-ym]', el).addEventListener('change', ev => set(ev.target.value));
+}
 function drawList(el) {
   const q = qTerms(ui.q);
   const list = store.list('invoices').filter(i => (!ui.ym || (i.date || '').startsWith(ui.ym)) && (!q.length || matchQ([i.no, i.name, i.buyer].join(' '), q))).sort((a, b) => String(b.no).localeCompare(String(a.no)) || (b.date || '').localeCompare(a.date || ''));   // 發票號碼大到小
@@ -54,9 +60,9 @@ function drawList(el) {
   const [s, e, pg] = pager('iv', main.length, ui.page);
   const hLive = hands.filter(i => !i.void); const hU = hLive.reduce((a, i) => a + (+i.untaxed || 0), 0), hT = hLive.reduce((a, i) => a + (+i.tax || 0), 0);
   const live = list.filter(i => !i.void); const sumU = live.reduce((a, i) => a + (+i.untaxed || 0), 0), sumT = live.reduce((a, i) => a + (+i.tax || 0), 0);   // 作廢的不算金額
-  el.innerHTML = `<div class="panel"><div class="tools"><input type="month" id="ivYm" value="${ui.ym}"><input type="search" id="ivQ" placeholder="搜尋發票號碼、買受人、統編" value="${esc(ui.q)}"><span class="muted small">${list.length} 張・銷售額 ${money(sumU)}・稅 ${money(sumT)}・合計 ${money(sumU + sumT)}</span><span class="sp"></span><button class="btn sm" id="ivPrintAll" ${list.length ? '' : 'disabled'}>列印本月明細</button></div>
+  el.innerHTML = `<div class="panel"><div class="tools">${ymBar(ui.ym)}<input type="search" id="ivQ" placeholder="搜尋發票號碼、買受人、統編" value="${esc(ui.q)}"><span class="muted small">${list.length} 張・銷售額 ${money(sumU)}・稅 ${money(sumT)}・合計 ${money(sumU + sumT)}</span><span class="sp"></span><button class="btn sm" id="ivPrintAll" ${list.length ? '' : 'disabled'}>列印本月明細</button></div>
     <div class="tw" style="margin-top:10px"><table><thead><tr><th>日期</th><th>發票號碼</th><th>買受人</th><th>統編</th><th class="n">銷售額</th><th class="n">稅額</th><th class="n">總計</th><th>來源</th><th></th></tr></thead><tbody>${main.slice(s, e).map(ivRow).join('') || `<tr><td colspan="9"><div class="empty"><b>${hands.length ? '這個月沒有立即開的發票' : '這個月沒有發票'}</b></div></td></tr>`}</tbody></table></div>${pg}${hands.length ? `<h3 style="margin:18px 0 0;font-size:15px">手寫本發票 <span class="muted small" style="font-weight:400">${hands.length} 張・銷售額 ${money(hU)}・稅 ${money(hT)}・合計 ${money(hU + hT)}・手機「拍照上傳 › 銷項發票」或「立即開發票」勾手寫本登記的</span></h3><div class="tw" style="margin-top:6px"><table><thead><tr><th>日期</th><th>發票號碼</th><th>買受人</th><th>統編</th><th class="n">銷售額</th><th class="n">稅額</th><th class="n">總計</th><th>來源</th><th></th></tr></thead><tbody>${hands.map(ivRow).join('')}</tbody></table></div>` : ''}</div>`;
-  $('#ivYm', el).addEventListener('change', ev => { ui.ym = ev.target.value; ui.page = 0; drawList(el); });
+  bindYm(el, ui.ym, v => { ui.ym = v; ui.page = 0; drawList(el); });
   onSearch($('#ivQ', el), v => { ui.q = v; ui.page = 0; drawList(el); const i = $('#ivQ', el); i.focus(); i.setSelectionRange(i.value.length, i.value.length); });
   el.querySelectorAll('[data-page]').forEach(b => b.addEventListener('click', () => { ui.page = +b.dataset.to; drawList(el); }));
   el.querySelectorAll('[data-who]').forEach(a => a.addEventListener('click', ev => { ev.preventDefault(); custYear(store.get('invoices', a.dataset.who)); }));
@@ -418,11 +424,10 @@ export function printInvoices(list, mode, head) {
 function drawPurch(el) {
   const q = qTerms(ui.pq);
   const list = store.list('purch_invoices').filter(p => (!ui.pPeriod || p.period === ui.pPeriod) && (!q.length || matchQ([p.no, p.name, p.note].join(' '), q))).sort((a, b) => (b.date || '').localeCompare(a.date || ''));
-  const periods = [...new Set(store.list('purch_invoices').map(p => p.period).filter(Boolean))].sort().reverse();
   const su = list.reduce((a, p) => a + (+p.untaxed || 0), 0), st = list.reduce((a, p) => a + (+p.tax || 0), 0);
-  el.innerHTML = `<div class="panel"><div class="tools"><select id="pvP"><option value="">全部期別</option>${periods.map(p => `<option ${p === ui.pPeriod ? 'selected' : ''}>${p}</option>`).join('')}</select><input type="search" id="pvQ" placeholder="搜尋廠商、發票號碼" value="${esc(ui.pq)}"><span class="muted small">${list.length} 張・未稅 ${money(su)}・稅 ${money(st)}</span><span class="sp"></span><button class="btn sm pri" id="pvAdd">＋ 新增進項發票</button></div>
+  el.innerHTML = `<div class="panel"><div class="tools">${ymBar(ui.pPeriod)}<input type="search" id="pvQ" placeholder="搜尋廠商、發票號碼" value="${esc(ui.pq)}"><span class="muted small">${list.length} 張・未稅 ${money(su)}・稅 ${money(st)}</span><span class="sp"></span><button class="btn sm pri" id="pvAdd">＋ 新增進項發票</button></div>
     <div class="tw" style="margin-top:10px"><table><thead><tr><th>期別</th><th>日期</th><th>廠商</th><th>發票號碼</th><th>類別</th><th class="n">未稅</th><th class="n">稅額</th><th class="n">總計</th><th></th></tr></thead><tbody>${list.map(p => `<tr class="row" data-id="${p.id}"><td>${esc(p.period || '')}</td><td class="nowrap">${esc(slash(p.date))}</td><td style="min-width:9em">${esc(p.name)}</td><td class="mono">${esc(p.no)}</td><td>${esc(p.kind || '')}</td><td class="n">${money(p.untaxed)}</td><td class="n">${money(p.tax)}</td><td class="n">${money(p.total ?? (+p.untaxed + +p.tax))}</td><td></td></tr>`).join('') || '<tr><td colspan="9"><div class="empty"><b>沒有進項發票</b></div></td></tr>'}</tbody></table></div></div>`;
-  $('#pvP', el).addEventListener('change', ev => { ui.pPeriod = ev.target.value; drawPurch(el); });
+  bindYm(el, ui.pPeriod, v => { ui.pPeriod = v; drawPurch(el); });
   onSearch($('#pvQ', el), v => { ui.pq = v; drawPurch(el); const i = $('#pvQ', el); i.focus(); i.setSelectionRange(i.value.length, i.value.length); });
   $('#pvAdd', el).addEventListener('click', () => editPurch(null));
   el.querySelectorAll('tr.row').forEach(tr => tr.addEventListener('click', () => editPurch(store.get('purch_invoices', tr.dataset.id))));
