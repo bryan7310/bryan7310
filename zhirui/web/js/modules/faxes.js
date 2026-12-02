@@ -32,6 +32,19 @@ export function faxDoc(b, c, { to, attn, subj, msg, cover, big }) {
   const bg = big ? 'body,.meta,th,td,p,.sig{font-size:12pt!important}.co{font-size:11.5pt!important}h1{font-size:20pt!important}' : '';   // 手機版傳真：內文至少 12pt
   return { css: d.css + bw + bg, body: cv + d.html, n, html: `<!doctype html><html lang="zh-Hant"><head><meta charset="utf-8"><title>傳真 ${esc(b.no)}</title><style>${d.css + bw + bg}</style></head><body>${cv + d.html}</body></html>` };
 }
+/** 輸出 PDF（電腦版編輯器「傳真」旁邊，2026-12-02 使用者要的）：跟傳真稿同一份版面（不含封面），伺服器 /api/pdf 轉好後直接下載 */
+export async function billPdf(b) {
+  const T = TYPES[b.type]; if (!T?.doc) return; const c = calc().ct[b.cid] || {};
+  toast('正在產生 PDF…');
+  try {
+    const fd = faxDoc(b, c, { to: '', attn: b.attn || c.person || '', subj: '', msg: '', cover: false });
+    const r = await fetch('/api/pdf', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ html: fd.html }) });
+    if (!r.ok) { let m = ''; try { m = (await r.json()).error; } catch (x) {} throw new Error(r.status === 404 ? '伺服器要先重新啟動才有這個功能（設定備份 › 備份 › 重新啟動伺服器）' : m || '伺服器回應 ' + r.status); }
+    const blob = await r.blob(); const name = `${T.name}_${b.no}_${String(c.name ? printName(c.name) : '').replace(/[^0-9A-Za-z一-鿿]+/g, '')}.pdf`;
+    const url = URL.createObjectURL(blob); const a = document.createElement('a'); a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 60000);
+    toast(`PDF 已下載：${name}`);
+  } catch (x) { toast('輸出 PDF 失敗：' + (x.message || x)); }
+}
 /** 排入自動傳真：由「傳真小幫手」在伺服器電腦上印到 PC-FAX、填號碼、按開始 */
 export async function queueFax(b, c, opts) {
   const fd = faxDoc(b, c, opts); const dial = faxDial(c, opts.to) || toHalf(opts.to).replace(/[^\d#*+]/g, '');
