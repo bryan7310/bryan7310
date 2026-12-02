@@ -485,6 +485,12 @@ class DB:
         total = self.conn.execute('SELECT COUNT(*) FROM hist_bills b' + (' WHERE ' + ' AND '.join(where) if where else ''), args[:-2]).fetchone()[0]
         return {'total': total, 'rows': [json.loads(r[0]) for r in rows]}
 
+    def hist_counts(self):
+        out = {}
+        for t, c, n in self.conn.execute("SELECT type, cid, COUNT(*) FROM hist_bills WHERE cid IS NOT NULL AND cid != '' GROUP BY type, cid"):
+            out.setdefault(t, {})[c] = n
+        return out
+
     def hist_prices(self, gid, limit=50, cid=''):
         """某商品的歷史單價；cid 有給就只看那個客戶／廠商"""
         sql = 'SELECT l.type, l.date, l.cid, l.qty, l.price, l.u, b.no FROM hist_lines l JOIN hist_bills b ON b.id=l.bill_id WHERE l.gid=? AND l.price>0'

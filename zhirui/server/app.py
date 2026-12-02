@@ -692,6 +692,8 @@ class Handler(BaseHTTPRequestHandler):
             total, raws = db.hist_raw(type=q('type'), limit=min(int(q('limit', 10000)), 10000), offset=int(q('offset', 0)))
             body = ('{"total":%d,"stamp":%s,"rows":[' % (total, json.dumps(db.hist_stamp()))).encode('utf-8') + ','.join(raws).encode('utf-8') + b']}'
             return self.send_bytes(body, 'application/json; charset=utf-8')
+        if path == '/api/hist/counts':   # 舊系統每種單據、每個客戶／廠商各幾張（開單下拉排序用）
+            return self.send_json({'counts': db.hist_counts()})
         if path == '/api/hist/prices':
             return self.send_json({'rows': db.hist_prices(q('gid', ''), int(q('limit', 50)), q('cid', ''))})
         if path == '/api/users' and method == 'GET':

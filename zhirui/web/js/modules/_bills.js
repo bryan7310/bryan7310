@@ -118,7 +118,10 @@ function billRow(b, opts, C) {
 // ---------- 舊系統歷史單據（唯讀，存在伺服器另一個表，向伺服器查） ----------
 const histCache = new Map(), histPending = new Map();
 /** 舊系統歷史單據改過（例如合併客戶／供應商）後清掉記憶體快取，下次用新版本重抓 */
-export function resetHistCache(stamp) { histCache.clear(); histPending.clear(); if (stamp) store.histVer = stamp; }
+// 舊系統每種單據、每個客戶／廠商各幾張（開單下拉排序用）：第一次開單時抓一次；伺服器還沒重新啟動（沒有這個 API）就只算新平台的
+let histCnt = null, histCntBusy = false;
+function ensureHistCnt() { if (histCnt || histCntBusy) return; histCntBusy = true; api.get('/api/hist/counts').then(r => { histCnt = r.counts || {}; }).catch(() => { histCnt = {}; }).finally(() => { histCntBusy = false; }); }
+export function resetHistCache(stamp) { histCnt = null; histCache.clear(); histPending.clear(); if (stamp) store.histVer = stamp; }
 /** 整批載入這幾種單據的歷史資料：先看這台瀏覽器的快取（版本相同就直接用），否則向伺服器一次抓 10000 張；載過留在記憶體與快取 */
 function histFetch(types) {
   const key = types.join(',');
@@ -358,8 +361,9 @@ function bindBill(el, close) {
   ['b-wid', 'b-toWid', 'b-aid'].forEach(id => { const x = el.querySelector('#' + id); if (x) x.addEventListener('change', () => { e[id.slice(2)] = x.value; if (id === 'b-wid') redrawLines(el); }); });
   const tax = el.querySelector('#b-tax'); if (tax) tax.addEventListener('change', () => { e.tax = tax.checked; updateTotals(el); });
   const cid = el.querySelector('#b-cid');
-  // 客戶／供應商下拉的順序（2026-12-02 使用者要的）：這種單據開過最多張的排最前面；一樣多的看全部單據的張數，再照代號
-  const partyRank = () => { const n = {}, all = {}; for (const b of store.list('bills')) { if (!b.cid) continue; all[b.cid] = (all[b.cid] || 0) + 1; if (b.type === e.type) n[b.cid] = (n[b.cid] || 0) + 1; } return (x, y) => (n[y.id] || 0) - (n[x.id] || 0) || (all[y.id] || 0) - (all[x.id] || 0); };
+  // 客戶／供應商下拉的順序（2026-12-02 使用者要的）：這種單據開過最多張的排最前面（新平台＋舊系統）；一樣多的看全部單據的張數，再照代號
+  ensureHistCnt();
+  const partyRank = () => { const n = { ...(histCnt?.[e.type] || {}) }, all = {}; for (const t in histCnt || {}) for (const c in histCnt[t]) all[c] = (all[c] || 0) + histCnt[t][c]; for (const b of store.list('bills')) { if (!b.cid) continue; all[b.cid] = (all[b.cid] || 0) + 1; if (b.type === e.type) n[b.cid] = (n[b.cid] || 0) + 1; } return (x, y) => (n[y.id] || 0) - (n[x.id] || 0) || (all[y.id] || 0) - (all[x.id] || 0); };
   if (cid) combo(cid, { items: () => (T.party === 'C' ? customers() : suppliers()).sort(partyRank()).map(c => ({ id: c.id, label: c.short || c.name, sub: [c.code, c.short ? c.name : ''].filter(Boolean).join(' '), text: [c.code, c.name, c.short, ...(c.aliases || [])].join(' ') })), onPick: it => { e.cid = it.id; e._dirty = true; e.lines.forEach((l, i) => { if (l.gid && !l.price && C.g[l.gid]) applyLast(l, C.g[l.gid]); }); redrawLines(el); const h = el.querySelector('#b-cid').closest('.f').querySelector('.hint'); const bal = calc().bal[e.cid]; if (!T.doc && bal != null) { const t = `目前${T.party === 'C' ? '應收' : '應付'} ${fmt(bal)} 元`; if (h) h.textContent = t; else el.querySelector('#b-cid').closest('.f').insertAdjacentHTML('beforeend', `<div class="hint muted small">${esc(t)}</div>`); } }, onClear: () => { e.cid = ''; } });
   bindLines(el);
   el.querySelector('#addLine')?.addEventListener('click', () => { e.lines.push({ gid: '', qty: '', price: '' }); redrawLines(el); setTimeout(() => el.querySelector(`tr[data-i="${e.lines.length - 1}"] input`)?.focus(), 0); });
