@@ -140,6 +140,13 @@ async function savePO(view, fax, pdf) {
   const msg = !c ? '請選擇' + K.pl : !ls2.length ? '請至少加一項商品' : ls2.some(l => !(+l.qty > 0)) ? '每一項的數量都要大於 0' : fax && !c.fax ? '這家' + K.pl + '的資料沒有傳真號碼，請先到電腦版' + K.pl + '資料補上' : '';
   if (msg) { err.textContent = msg; toast(msg); return; }
   if (e.editId) return saveEdit(view, e, c, fax, pdf);
+  // 澤發的新採購單／進貨單：先選「大陳」或「小陳」，寫進備註最前面（跟電腦版 _bills.js 的 WHO_ASK 一樣；備註已經有寫就不問）
+  if (['PO', 'PUR'].includes(K.type) && (c.name || '').includes('澤發') && !['大陳', '小陳'].some(o => String(e.note || '').includes(o))) {
+    const who = await new Promise(res => { const { el, close } = sheet('澤發：這張' + K.name + '是哪一位的？', '<p class="note" style="margin:10px 4px">選了會寫在備註最前面。</p><div class="acts"><button class="btn" data-who="大陳">大陳</button><button class="btn" data-who="小陳">小陳</button></div>');
+      el.querySelector('[data-x]').onclick = () => { close(); res(''); }; el.querySelectorAll('[data-who]').forEach(b => b.onclick = () => { close(); res(b.dataset.who); }); });
+    if (!who) return;
+    e.note = who + (String(e.note || '').trim() ? '　' + String(e.note).trim() : ''); keep(); const nt = view.querySelector('#pnote'); if (nt) nt.value = e.note;
+  }
   if (fax && !window.confirm(`確定要傳真給 ${cname(c.id)}？\n傳真號碼：${faxDial(c, c.fax)}\n傳出去就收不回來。`)) return;
   if (K.type === 'PUR') {
     const t0 = totals(docOf(e)); const noP = ls2.filter(l => !(+l.price > 0)).length;
