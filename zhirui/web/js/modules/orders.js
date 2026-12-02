@@ -36,7 +36,7 @@ function draw(el) {
   el.innerHTML = `<div class="head"><h1>訂貨排程</h1><span class="sp"></span>${tabs('od', [['active', `進行中 ${active.length + poRows.length}`], ['done', '已完成']], ui.tab)}<button class="btn pri" id="odNew">＋ 登記訂貨</button></div>
     ${ui.tab === 'active' ? `<div class="kpis k3"><div class="kpi ${late.length ? 'alert' : ''}"><span>逾期</span><b>${late.length}</b></div><div class="kpi"><span>${SOON} 天內到期</span><b>${soon.length}</b></div><div class="kpi"><span>進行中</span><b>${active.length + poRows.length}</b></div></div>` : ''}
     <div class="panel"><div class="tools"><input type="search" id="odQ" style="width:240px;flex:none" placeholder="搜尋產品、廠商、客戶" value="${esc(ui.q)}"><span class="muted small nowrap">${list.length} 筆</span><div class="od-vs"><button type="button" class="od-v${ui.vendor ? '' : ' on'}" data-v="">全部</button>${vendors.map(v => `<button type="button" class="od-v${v === ui.vendor ? ' on' : ''}" data-v="${esc(v)}">${esc(v)}<i>${vcnt[v] || 0}</i></button>`).join('')}</div><label class="check" style="display:inline-flex;gap:5px;align-items:center;white-space:nowrap"><input type="checkbox" id="odFull" style="width:auto" ${ui.full ? 'checked' : ''}> 完整品名</label><button class="btn sm" id="odAbbr">簡稱設定</button></div>
-    <div class="tw" style="margin-top:10px"><table><thead><tr><th>廠商</th><th>訂貨日</th><th>產品</th><th class="n">數量</th><th>客戶</th><th>交期</th><th>進度</th><th></th></tr></thead><tbody>${list.map((o, i) => { const dl = o.due ? daysLeft(o.due) : null; const tag = o.due && !(o.steps || {}).done ? (dl < 0 ? `<span class="pill bad">逾期 ${-dl} 天</span>` : dl <= SOON ? `<span class="pill warn">${dl === 0 ? '今天' : dl + ' 天後'}</span>` : '') : ''; return `<tr data-i="${i}"><td><b>${esc(vn(o))}</b>${o.fromPO ? ' <span class="pill blue">採購單</span>' : o.poId ? ' <span class="pill">PO</span>' : ''}</td><td class="nowrap">${esc(roc(o.date))}</td><td title="${esc(o.prod)}">${ui.full ? esc(o.prod) : (sp => `<b style="font-weight:600">${esc(sp.s)}</b>${dupS.has(sp.s) && sp.rest ? ` <span class="muted small">${esc(sp.rest)}</span>` : ''}`)(shortProd(o.prod))}${o.note ? `<span class="sub">${esc(o.note)}</span>` : ''}</td><td class="n">${esc(String(o.qty || ''))}</td><td>${esc(o.cust || '')}</td><td class="nowrap">${o.due ? esc(roc(o.due)) : ''} ${tag}</td><td><div class="steps">${STEPS.map(([k, l]) => `<label class="${(o.steps || {})[k] ? 'on' : ''}"><input type="checkbox" data-step="${k}" data-i="${i}" ${(o.steps || {})[k] ? 'checked' : ''}>${l}</label>`).join('')}</div></td><td class="nowrap"><button class="btn xs" data-edit="${i}">修改</button>${o.poId ? ` <button class="btn xs ghost" data-po="${o.poId}">採購單</button>` : ''}</td></tr>`; }).join('') || `<tr><td colspan="8"><div class="empty"><b>${ui.tab === 'active' ? '沒有進行中的訂貨' : '沒有已完成的紀錄'}</b></div></td></tr>`}</tbody></table></div></div>`;
+    <div class="tw" style="margin-top:10px"><table><thead><tr><th>廠商</th><th>訂貨日</th><th>產品</th><th class="n">數量</th><th>客戶</th><th>交期</th><th>進度</th><th></th></tr></thead><tbody>${list.map((o, i) => { const dl = o.due ? daysLeft(o.due) : null; const tag = o.due && !(o.steps || {}).done ? (dl < 0 ? `<span class="pill bad">逾期 ${-dl} 天</span>` : dl <= SOON ? `<span class="pill warn">${dl === 0 ? '今天' : dl + ' 天後'}</span>` : '') : ''; return `<tr data-i="${i}"><td><b>${esc(vn(o))}</b>${o.fromPO ? ' <span class="pill blue">採購單</span>' : o.poId ? ' <span class="pill">PO</span>' : ''}</td><td class="nowrap">${esc(roc(o.date))}</td><td title="${esc(o.prod)}">${ui.full ? esc(o.prod) : (sp => `<b style="font-weight:600">${esc(sp.s)}</b>${dupS.has(sp.s) && sp.rest ? ` <span class="muted small">${esc(sp.rest)}</span>` : ''}`)(shortProd(o.prod))}${o.note ? `<span class="sub">${esc(o.note)}</span>` : ''}</td><td class="n">${esc(String(o.qty || ''))}</td><td>${esc(o.cust || '')}</td><td class="nowrap">${o.due ? esc(roc(o.due)) : ''} ${tag}</td><td><div class="steps">${STEPS.map(([k, l]) => `<label class="${(o.steps || {})[k] ? 'on' : ''}"><input type="checkbox" data-step="${k}" data-i="${i}" ${(o.steps || {})[k] ? 'checked' : ''}>${l}</label>`).join('')}</div></td><td class="nowrap"><button class="btn xs" data-pack="${i}" title="貨到了要包裝：加一筆到「包裝螺絲」排程">送包裝</button> <button class="btn xs" data-edit="${i}">修改</button>${o.poId ? ` <button class="btn xs ghost" data-po="${o.poId}">採購單</button>` : ''}</td></tr>`; }).join('') || `<tr><td colspan="8"><div class="empty"><b>${ui.tab === 'active' ? '沒有進行中的訂貨' : '沒有已完成的紀錄'}</b></div></td></tr>`}</tbody></table></div></div>`;
   el.addEventListener('tab', ev => { ui.tab = ev.detail.val; draw(el); }, { once: true });
   el.querySelectorAll('.od-v').forEach(b => b.addEventListener('click', () => { ui.vendor = b.dataset.v === ui.vendor ? '' : b.dataset.v; draw(el); }));
   onSearch($('#odQ', el), v => { ui.q = v; draw(el); const i = $('#odQ', el); i.focus(); i.setSelectionRange(i.value.length, i.value.length); });
@@ -55,6 +55,7 @@ function draw(el) {
     }
   }));
   el.querySelectorAll('[data-edit]').forEach(b => b.addEventListener('click', () => editOrder(list[+b.dataset.edit])));
+  el.querySelectorAll('[data-pack]').forEach(b => b.addEventListener('click', () => sendPack(list[+b.dataset.pack])));
   el.querySelectorAll('[data-po]').forEach(b => b.addEventListener('click', () => openBill(null, b.dataset.po)));
 }
 /** 某張採購單還有幾項沒完成（存過的列看 steps.done，還沒存過的列一律算沒完成） */
@@ -106,6 +107,36 @@ function abbrDialog(done) {
       el.querySelector('#ab-ok').onclick = async () => {
         const list = []; for (const line of ta.value.split(/\n/)) { const t = line.trim(); if (!t) continue; const i = t.search(/[=＝]/); if (i < 1) { el.querySelector('#ab-e').textContent = `這一行看不懂：「${t}」（要寫成 原字=簡稱）`; return; } list.push([t.slice(0, i).trim(), t.slice(i + 1).trim()]); }
         await store.saveSetting('prod_abbr', { list }); close(); toast('已儲存簡稱設定'); done && done();
+      };
+    },
+  });
+}
+
+// ---------- 送包裝（2026-12-02 使用者要的）：訂貨排程的一筆 → 加到「包裝螺絲」排程（packs）。問數量；客戶可填可不填 ----------
+function sendPack(o) {
+  const g = o.pk ? store.get('goods', o.pk) : null; const cs = customers();
+  const c0 = o.cust ? cs.find(c => c.name === o.cust || c.short === o.cust) : null;
+  modal({
+    title: '送包裝', width: 480,
+    body: `<p style="margin:0 0 10px"><b>${esc(g?.name || o.prod || '')}</b><span class="muted small">　${esc(o.vendor || '')}　訂 ${esc(String(o.qty || ''))}</span></p>
+      <div class="form"><div class="f"><label for="sp-qty">包裝數量</label><input id="sp-qty" class="num" inputmode="decimal" value="${esc(String(o.qty || ''))}"></div>
+      <div class="f"><label for="sp-due">預交日期</label><input type="date" id="sp-due" value="${esc(o.due && o.due >= today() ? o.due : today())}"></div>
+      <div class="f" style="grid-column:1/-1"><label for="sp-cust">客戶（可以不填）</label><input id="sp-cust" value="${esc(c0 ? (c0.short || c0.name) : o.cust || '')}" placeholder="打代號、名稱或簡稱"></div></div>
+      <p class="muted small" style="margin:8px 0 0">會加一筆到「包裝螺絲」排程；訂貨排程這一筆不會變。</p><div class="err" id="sp-err"></div>`,
+    footer: '<span class="sp"></span><button class="btn" data-close>取消</button><button class="btn pri" id="sp-ok">送包裝</button>',
+    onOpen(el, close) {
+      let cid = c0?.id || ''; let ctxt = $('#sp-cust', el).value;
+      combo($('#sp-cust', el), { items: () => cs.map(c => ({ id: c.id, label: c.short || c.name, sub: c.name, text: [c.code, c.name, c.short, ...(c.aliases || [])].join(' ') })), allowFree: true, onPick: it => { cid = it.id; ctxt = $('#sp-cust', el).value; } });
+      setTimeout(() => { const q = $('#sp-qty', el); q.focus(); q.select(); }, 60);
+      $('#sp-ok', el).onclick = async ev => {
+        const err = $('#sp-err', el); err.textContent = ''; const qty = $('#sp-qty', el).value.trim().replace(/,/g, ''); const cust = $('#sp-cust', el).value.trim();
+        if (!(parseFloat(qty) > 0)) { err.textContent = '請填數量'; return; }
+        if (!$('#sp-due', el).value) { err.textContent = '請填預交日期'; return; }
+        if (cust !== ctxt.trim()) cid = '';
+        const out = { gid: g?.id || '', prod: g ? g.name : (o.prod || ''), qty, unit: g?.unit || 'PCS', due: $('#sp-due', el).value, cid, cust: cid ? (store.get('contacts', cid)?.name || cust) : cust, note: `訂貨排程：${o.vendor || ''}`.replace(/：$/, ''), date: today(), steps: {}, logs: [], created: new Date().toISOString(), src: 'order', orderId: o.id };
+        ev.target.disabled = true;
+        try { await store.save('packs', uid('pk'), out); } catch (e) { err.textContent = '儲存失敗：' + (e.message || e); ev.target.disabled = false; return; }
+        store.log('新增', `包裝排程 ${out.prod} ${qty}${out.cust ? '｜' + out.cust : ''}（訂貨排程送包裝）`); close(); toast('已加到包裝螺絲排程');
       };
     },
   });
