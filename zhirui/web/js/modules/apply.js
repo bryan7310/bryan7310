@@ -4,6 +4,7 @@
 // 資料可含：newgoods（新建商品）、wt（補單重）、bills（新建進貨單）、updates（修改既有資料：{col,id,label,from,set}）、
 // dwgs（商品掛客戶圖面：{gid,label,file,name,why}，file 是 web/pending 底下的圖檔）、
 // newwh（新建倉庫：{name}，同名已有就沿用）、kits（螺絲包配方：{gid,label,bom:[{gid|code,qty,cust}],labor,cwh(客供倉名稱),custName}）、
+// cmerges（客戶／供應商合併：{keep,merge:[cid],why}；伺服器 /api/contacts/merge，單據與舊系統歷史單據改掛保留的那筆，要管理者）、
 // merges（商品合併：{keep,merge:[gid],why}；伺服器 /api/goods/merge 一次做完，單據與舊系統歷史單據改掛保留的料號）
 import { $, esc, fmt, fmtQ, fp4, slash, today, uid } from '../core/util.js';
 import { store } from '../core/store.js';
@@ -75,6 +76,12 @@ async function draw(el, f) {
   if (mgDone.length && mgDone.length === (P.merges || []).length) errs.push('這些商品已經合併過了');
   const mgTodo = (P.merges || []).filter(m => !mgDone.includes(m));
   const gLab = id => C.g[id] ? `${C.g[id].code} ${C.g[id].name}` : id;
+  // 客戶／供應商合併：保留的要在；被併入的已經不在＝合併過了
+  const cLab = id => C.ct[id] ? `${C.ct[id].code || ''} ${C.ct[id].name}` : id;
+  const cmDone = (P.cmerges || []).filter(m => C.ct[m.keep] && m.merge.every(o => !C.ct[o]));
+  for (const m of P.cmerges || []) { if (!C.ct[m.keep]) errs.push(`找不到要保留的 ${m.keepLabel || m.keep}`); else if (!cmDone.includes(m) && m.merge.some(o => !C.ct[o])) errs.push(`${cLab(m.keep)} 那組有資料已經不在了`); }
+  if (cmDone.length && cmDone.length === (P.cmerges || []).length) errs.push('這些已經合併過了');
+  const cmTodo = (P.cmerges || []).filter(m => !cmDone.includes(m));
   // 刪除商品（從來沒用過的）：還有單據、配方用到就擋下；已經刪掉的略過
   const delRef = id => store.list('bills').some(b => b.kit?.gid === id || (b.lines || []).some(l => l.gid === id)) || store.list('goods').some(g => (g.bom || []).some(x => x.gid === id));
   const delTodo = (P.deletes || []).filter(d => C.g[d.id]);
@@ -98,6 +105,8 @@ async function draw(el, f) {
     ${(P.kits || []).map(k => `<h3>螺絲包配方：${esc(C.g[k.gid]?.code || '')} ${esc(C.g[k.gid]?.name || k.label)}</h3>
       <p class="small">每包工錢 <b>${fp4(k.labor || 0)}</b> 元${k.laborNote ? `（${esc(k.laborNote)}）` : ''}　客供倉 <b>${esc(k.cwh || '未指定')}</b>${k.custName ? `　客戶品名 <b>${esc(k.custName)}</b>` : ''}</p>
       <div class="tw"><table><thead><tr><th>#</th><th>零件</th><th>來源</th><th class="n">每包</th><th>單位</th><th>說明</th></tr></thead><tbody>${k.bom.map((x, i) => { const g = x.gid ? C.g[x.gid] : (P.newgoods || []).find(n => n.code === x.code); return `<tr><td class="muted">${i + 1}</td><td>${esc(g ? g.code + ' ' + g.name : x.code || x.gid)}${x.gid ? '' : ' <span class="pill blue">新建</span>'}</td><td>${x.cust ? '<span class="pill warn">客供</span>' : '<span class="pill">自備</span>'}</td><td class="n">${fp4(x.qty)}</td><td>${esc(g?.unit || '')}</td><td class="small muted">${esc(x.why || '')}</td></tr>`; }).join('')}</tbody></table></div>`).join('')}
+    ${P.cmerges?.length ? `<h3>合併客戶／供應商（${cmTodo.length} 組）</h3><p class="small muted">被併入的那筆會刪除；它的單據、帳款、舊系統歷史單據都改掛到保留的那筆，名稱和簡稱會放進保留那筆的別名，空的欄位（電話、傳真、地址…）會補上。</p>
+      <div class="tw"><table><thead><tr><th>保留</th><th>併入（會刪除）</th><th>說明</th></tr></thead><tbody>${P.cmerges.map(m => `<tr${cmDone.includes(m) ? ' class="muted"' : ''}><td><b>${esc(cLab(m.keep))}</b></td><td>${m.merge.map(o => esc(m.labels?.[o] || cLab(o))).join('<br>')}</td><td class="small">${esc(m.why || '')}${cmDone.includes(m) ? '（已合併）' : ''}</td></tr>`).join('')}</tbody></table></div>` : ''}
     ${P.merges?.length ? `<h3>合併商品（${mgTodo.length} 組，${mgTodo.reduce((a, m) => a + m.merge.length, 0)} 個料號併入保留的料號）</h3><p class="small muted">被併入的料號會刪除；它的單據、庫存、舊系統歷史單據、配方、對照設定都改掛到保留的料號；保留的料號空白欄位（客料號、售價、成本…）會用被併入的補上。</p>
       <div class="tw"><table><thead><tr><th>#</th><th>保留</th><th>併入（會刪除）</th><th>差在哪</th></tr></thead><tbody>${P.merges.map((m, i) => `<tr${mgDone.includes(m) ? ' class="muted"' : ''}><td class="muted">${i + 1}</td><td><b>${esc(gLab(m.keep))}</b>${C.g[m.keep]?.spec ? `<br><span class="small muted">客料號 ${esc(C.g[m.keep].spec)}</span>` : ''}</td><td>${m.merge.map(o => esc(C.g[o] ? gLab(o) : (m.labels?.[o] || o) + '（已併入）') + (C.g[o]?.spec ? `<br><span class="small muted">客料號 ${esc(C.g[o].spec)}</span>` : '')).join('<br>')}</td><td class="small">${esc(m.why || '')}</td></tr>`).join('')}</tbody></table></div>` : ''}
     ${P.deletes?.length ? `<h3>刪除沒用過的商品（${delTodo.length}${P.deletes.length > delTodo.length ? `，另 ${P.deletes.length - delTodo.length} 個已經刪了` : ''}）</h3><p class="small muted">這些商品從來沒有出現在任何單據（含舊系統）、配方裡。</p><ul>${delTodo.map(d => `<li>${esc(gLab(d.id))}</li>`).join('')}</ul>` : ''}
@@ -111,7 +120,7 @@ async function draw(el, f) {
     const docTodo = (P.docs || []).filter(x => !store.get(x.col, x.id) && (!P.pick || el.querySelector(`[data-pd="${CSS.escape(x.id)}"]`)?.checked));
     if (P.pick) { upTodo = upAll.filter((u, i) => el.querySelector(`[data-pk="${i}"]`)?.checked); if (!upTodo.length && !docTodo.length && !P.hist?.length) return toast('一筆都沒有勾'); }
     const rmTodo = (P.remove || []).filter(x => store.get(x.col, x.id));
-    const what = [rmTodo.length ? `刪除 ${rmTodo.length} 筆重複的資料` : '', docTodo.length ? `新增 ${docTodo.length} 張單據` : '', P.newgoods?.length ? `新建 ${P.newgoods.length} 個商品` : '', P.wt ? '修改 1 個商品' : '', rows.length ? `建立 ${rows.length} 張進貨單` : '', upTodo.length ? `修改 ${upTodo.length} 筆資料` : '', dwTodo.length ? `掛 ${dwTodo.length} 張客戶圖面` : '', whTodo.length ? `新建 ${whTodo.length} 個倉庫` : '', P.kits?.length ? `設定 ${P.kits.length} 個螺絲包配方` : '', delTodo.length ? `刪除 ${delTodo.length} 個沒用過的商品` : '', P.hist?.length ? `更正 ${P.hist.length} 張舊系統單據` : '', mgTodo.length ? `合併 ${mgTodo.length} 組商品（${mgTodo.reduce((a, m) => a + m.merge.length, 0)} 個料號會刪除，無法一鍵復原；每天的自動備份仍可還原）` : ''].filter(Boolean).join('、');
+    const what = [rmTodo.length ? `刪除 ${rmTodo.length} 筆重複的資料` : '', docTodo.length ? `新增 ${docTodo.length} 張單據` : '', P.newgoods?.length ? `新建 ${P.newgoods.length} 個商品` : '', P.wt ? '修改 1 個商品' : '', rows.length ? `建立 ${rows.length} 張進貨單` : '', upTodo.length ? `修改 ${upTodo.length} 筆資料` : '', dwTodo.length ? `掛 ${dwTodo.length} 張客戶圖面` : '', whTodo.length ? `新建 ${whTodo.length} 個倉庫` : '', P.kits?.length ? `設定 ${P.kits.length} 個螺絲包配方` : '', delTodo.length ? `刪除 ${delTodo.length} 個沒用過的商品` : '', P.hist?.length ? `更正 ${P.hist.length} 張舊系統單據` : '', mgTodo.length ? `合併 ${mgTodo.length} 組商品（${mgTodo.reduce((a, m) => a + m.merge.length, 0)} 個料號會刪除，無法一鍵復原；每天的自動備份仍可還原）` : '', cmTodo.length ? `合併 ${cmTodo.length} 組客戶／供應商（被併入的會刪除）` : ''].filter(Boolean).join('、');
     if (!await confirm(`確定寫入？\n${what}。`, { ok: '確認寫入' })) return;
     ev.target.disabled = true; ev.target.textContent = '寫入中…';
     const out = $('#apOut', el);
@@ -137,6 +146,8 @@ async function draw(el, f) {
       for (const k of P.kits || []) store.log('修改', `商品 ${k.label}：設定螺絲包配方 ${k.bom.length} 項（${P.title || f}）`);
       if (upTodo.length > 20) store.log('修改', `${P.title || f}：${upTodo.length} 筆（例如 ${upTodo.slice(0, 3).map(u => `${u.label} → ${Object.values(u.set).join(' ')}`).join('；')}）`);
       else for (const u of upTodo) store.log('修改', `${u.label}：${Object.keys(u.set).map(k => `${FIELD[k] || k} ${show(k, u.from[k])} → ${show(k, u.set[k])}`).join('、')}`);
+      for (const m of cmTodo) { const lab = m.merge.map(cLab).join('、'); await api.post('/api/contacts/merge', { keep: m.keep, merge: m.merge }); store.log('合併', `${cLab(m.keep)} ← ${lab}（${P.title || f}）`); }
+      if (cmTodo.length) { try { const st = await api.status(); resetHistCache(st.histVer); } catch (e) { resetHistCache(); } }
       let mg = null;
       if (mgTodo.length) {
         mg = await api.post('/api/goods/merge', { groups: mgTodo.map(m => ({ keep: m.keep, merge: m.merge })) });
@@ -176,7 +187,7 @@ async function draw(el, f) {
         const t = totals(doc); made.push({ no, b, t, ok: t.sub === b.expect[0] && t.tax === b.expect[1] });
         store.log('新增', `進貨單 ${no}｜${cname(b.sup)}｜${fmt(t.total)} 元（${P.title || f}）`);
       }
-      out.innerHTML = `<div class="banner info" style="margin-top:12px">已寫入。${P.hist?.length ? `<br>已更正舊系統單據 ${hN} 張${hSkip.length ? `；略過：${hSkip.map(esc).join('、')}` : ''}` : ''}${delTodo.length ? `<br>已刪除 ${delTodo.length} 個沒用過的商品` : ''}${upTodo.length ? (upTodo.length > 40 ? `<br>已修改 ${upTodo.length} 筆` : `<br>已修改：${upTodo.map(u => esc(u.label)).join('、')}`) : ''}${dwN ? `<br>已掛客戶圖面 ${dwN} 張` : ''}${whTodo.length ? `<br>已新建倉庫：${whTodo.map(w => esc(w.name)).join('、')}` : ''}${P.kits?.length ? `<br>已設定配方：${P.kits.map(k => esc(k.label)).join('、')}` : ''}${mg ? `<br>已合併商品 ${mg.keeps} 組、刪除 ${mg.merged} 個料號；改掛單據 ${Object.values(mg.moved || {}).reduce((a, b) => a + b, 0)} 筆、舊系統歷史單據 ${mg.hist} 張` : ''}${made.length ? '<br>進貨單：<br>' : ''}${made.map(m => `${esc(m.no)}　${esc(cname(m.b.sup))}　合計 ${fmt(m.t.sub)}　稅 ${fmt(m.t.tax)}　總額 ${fmt(m.t.total)}　${m.ok ? '✓' : '✗ 與對帳單不符'}`).join('<br>')}</div>`;
+      out.innerHTML = `<div class="banner info" style="margin-top:12px">已寫入。${cmTodo.length ? `<br>已合併 ${cmTodo.length} 組客戶／供應商` : ''}${P.hist?.length ? `<br>已更正舊系統單據 ${hN} 張${hSkip.length ? `；略過：${hSkip.map(esc).join('、')}` : ''}` : ''}${delTodo.length ? `<br>已刪除 ${delTodo.length} 個沒用過的商品` : ''}${upTodo.length ? (upTodo.length > 40 ? `<br>已修改 ${upTodo.length} 筆` : `<br>已修改：${upTodo.map(u => esc(u.label)).join('、')}`) : ''}${dwN ? `<br>已掛客戶圖面 ${dwN} 張` : ''}${whTodo.length ? `<br>已新建倉庫：${whTodo.map(w => esc(w.name)).join('、')}` : ''}${P.kits?.length ? `<br>已設定配方：${P.kits.map(k => esc(k.label)).join('、')}` : ''}${mg ? `<br>已合併商品 ${mg.keeps} 組、刪除 ${mg.merged} 個料號；改掛單據 ${Object.values(mg.moved || {}).reduce((a, b) => a + b, 0)} 筆、舊系統歷史單據 ${mg.hist} 張` : ''}${made.length ? '<br>進貨單：<br>' : ''}${made.map(m => `${esc(m.no)}　${esc(cname(m.b.sup))}　合計 ${fmt(m.t.sub)}　稅 ${fmt(m.t.tax)}　總額 ${fmt(m.t.total)}　${m.ok ? '✓' : '✗ 與對帳單不符'}`).join('<br>')}</div>`;
       ev.target.textContent = '已寫入'; toast('已寫入');
     } catch (e) { out.innerHTML = `<div class="banner">寫入中斷：${esc(e.message)}。請把這個畫面截圖給 Claude，不要再按一次。</div>`; ev.target.textContent = '已中斷'; }
   });
