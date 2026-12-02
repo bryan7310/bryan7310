@@ -122,7 +122,7 @@ function sendPack(o) {
       <div class="form"><div class="f"><label for="sp-qty">包裝數量</label><input id="sp-qty" class="num" inputmode="decimal" value="${esc(String(o.qty || ''))}"></div>
       <div class="f"><label for="sp-due">預交日期</label><input type="date" id="sp-due" value="${esc(o.due && o.due >= today() ? o.due : today())}"></div>
       <div class="f" style="grid-column:1/-1"><label for="sp-cust">客戶（可以不填）</label><input id="sp-cust" value="${esc(c0 ? (c0.short || c0.name) : o.cust || '')}" placeholder="打代號、名稱或簡稱"></div></div>
-      <p class="muted small" style="margin:8px 0 0">會加一筆到「包裝螺絲」排程；訂貨排程這一筆不會變。</p><div class="err" id="sp-err"></div>`,
+      <p class="muted small" style="margin:8px 0 0">會加一筆到「包裝螺絲」排程；訂貨排程這一筆會自動勾「已完成」（移到「已完成」那邊）。</p><div class="err" id="sp-err"></div>`,
     footer: '<span class="sp"></span><button class="btn" data-close>取消</button><button class="btn pri" id="sp-ok">送包裝</button>',
     onOpen(el, close) {
       let cid = c0?.id || ''; let ctxt = $('#sp-cust', el).value;
@@ -135,8 +135,11 @@ function sendPack(o) {
         if (cust !== ctxt.trim()) cid = '';
         const out = { gid: g?.id || '', prod: g ? g.name : (o.prod || ''), qty, unit: g?.unit || 'PCS', due: $('#sp-due', el).value, cid, cust: cid ? (store.get('contacts', cid)?.name || cust) : cust, note: `訂貨排程：${o.vendor || ''}`.replace(/：$/, ''), date: today(), steps: {}, logs: [], created: new Date().toISOString(), src: 'order', orderId: o.id };
         ev.target.disabled = true;
+        const oid = o.fromPO ? uid('o') : o.id; out.orderId = oid;
         try { await store.save('packs', uid('pk'), out); } catch (e) { err.textContent = '儲存失敗：' + (e.message || e); ev.target.disabled = false; return; }
-        store.log('新增', `包裝排程 ${out.prod} ${qty}${out.cust ? '｜' + out.cust : ''}（訂貨排程送包裝）`); close(); toast('已加到包裝螺絲排程');
+        // 送包裝後訂貨排程這一筆自動勾「已完成」（跟手動勾一樣的存法；從採購單帶出來的先存成一筆訂貨）
+        let doneOk = true; try { const data = { ...o, steps: { ...(o.steps || {}), done: true, doneAt: (o.steps || {}).doneAt || today() } }; delete data.id; delete data.fromPO; await store.save('orders', oid, data); } catch (e) { doneOk = false; }
+        store.log('新增', `包裝排程 ${out.prod} ${qty}${out.cust ? '｜' + out.cust : ''}（訂貨排程送包裝）`); close(); toast(doneOk ? '已加到包裝螺絲排程，這筆訂貨已勾「已完成」' : '已加到包裝螺絲排程（訂貨這筆沒勾成已完成，請手動勾）');
       };
     },
   });
