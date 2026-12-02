@@ -699,6 +699,7 @@ export function billChecks(e) {
   }
   return out;
 }
+const WHO_ASK = { sup: '澤發', types: ['PO', 'PUR'], opts: ['大陳', '小陳'] };
 async function saveBill(close, then, force, pre) {
   const e = edit, T = TYPES[e.type]; let err = '';
   const C = calc();
@@ -718,6 +719,14 @@ async function saveBill(close, then, force, pre) {
   if (!err && !T.lines && !(+e.amount > 0)) err = '請輸入金額';
   if (!err && T.money && !T.lines && !e.aid) err = '請選擇結算帳戶';
   if (err) { e._err = err; if (T.lines && !e.lines.length) e.lines.push({ gid: '', qty: '', price: '' }); drawBill(); toast('無法儲存：' + err); return; }
+  // 澤發的新採購單／進貨單：儲存時要選「大陳」或「小陳」，選的寫進備註最前面（2026-12-02 使用者要的）；備註已經有寫就不問
+  if (!e.id && !e.hist && WHO_ASK.types.includes(e.type) && (C.ct[e.cid]?.name || '').includes(WHO_ASK.sup) && !WHO_ASK.opts.some(o => String(e.note || '').includes(o))) {
+    const who = await new Promise(res => modal({ title: `${WHO_ASK.sup}：這張${T.name}是哪一位的？`, width: 420, body: '<div>選了會寫在備註最前面。</div>',
+      footer: `<button class="btn" data-close>回去修改</button><span class="sp"></span>${WHO_ASK.opts.map(o => `<button class="btn pri" data-who="${o}" style="min-width:6em">${o}</button>`).join('')}`,
+      onOpen: (m, cl) => m.querySelectorAll('[data-who]').forEach(b => b.onclick = () => { res(b.dataset.who); cl(); }), onClose: () => res('') }));
+    if (!who) return;
+    e.note = who + (String(e.note || '').trim() ? '　' + String(e.note).trim() : ''); e._dirty = true; const nt = document.querySelector('#b-note'); if (nt) nt.value = e.note;
+  }
   if (!force && !e.hist) { const w = billChecks(e); if (w.length && !(await confirm(`這張${T.name}有 ${w.length} 個地方請確認：\n\n` + w.map(x => '・' + x).join('\n') + '\n\n確定沒問題就按「照樣儲存」。', { title: '儲存前請確認', ok: '照樣儲存', cancel: '回去修改' }))) return; }
   const id = e.id || uid('b');
   const doc = { type: e.type, no: e.no.trim(), date: e.date, note: e.note || '', createdAt: e.createdAt || Date.now(), updatedAt: Date.now() };
