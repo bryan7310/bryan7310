@@ -139,7 +139,10 @@ function sendPack(o) {
         try { await store.save('packs', uid('pk'), out); } catch (e) { err.textContent = '儲存失敗：' + (e.message || e); ev.target.disabled = false; return; }
         // 送包裝後訂貨排程這一筆自動勾「已完成」（跟手動勾一樣的存法；從採購單帶出來的先存成一筆訂貨）
         let doneOk = true; try { const data = { ...o, steps: { ...(o.steps || {}), done: true, doneAt: (o.steps || {}).doneAt || today() } }; delete data.id; delete data.fromPO; await store.save('orders', oid, data); } catch (e) { doneOk = false; }
-        store.log('新增', `包裝排程 ${out.prod} ${qty}${out.cust ? '｜' + out.cust : ''}（訂貨排程送包裝）`); close(); toast(doneOk ? '已加到包裝螺絲排程，這筆訂貨已勾「已完成」' : '已加到包裝螺絲排程（訂貨這筆沒勾成已完成，請手動勾）');
+        store.log('新增', `包裝排程 ${out.prod} ${qty}${out.cust ? '｜' + out.cust : ''}（訂貨排程送包裝）`); close();
+        // 跟手動勾「已完成」一樣：同一張採購單還沒轉進貨單的，提醒還剩幾項／都完成了記得轉進貨單
+        let po = ''; if (doneOk && o.poId && !store.get('bills', o.poId)?.received) { const rest = poLeft(o.poId); po = rest ? `這張採購單還有 ${rest} 項沒完成。` : '這張採購單都完成了，記得到「採購進貨」把採購單轉成進貨單。'; }
+        toast(doneOk ? '已加到包裝螺絲排程，這筆訂貨已勾「已完成」。' + po : '已加到包裝螺絲排程（訂貨這筆沒勾成已完成，請手動勾）');
       };
     },
   });
