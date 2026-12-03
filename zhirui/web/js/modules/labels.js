@@ -267,6 +267,15 @@ function nlView(el) {
   } catch (e) {}
   el.innerHTML = `<div class="head"><h1>標籤列印</h1><span class="sp"></span>${typeBar('nl')}</div>
     <iframe id="nl-frame" src="/nl/label.html" title="標籤機軟體" style="display:block;width:100%;height:calc(100vh - 140px);min-height:520px;border:0;border-radius:8px;background:#fff;box-shadow:0 0 0 1px var(--line)"></iframe>`;
+  // 標籤機軟體的「列印」改走跟其他標籤一樣的列印視窗（主機直接列印＋列印方向）：1324D 進紙只有 40 mm 寬，50×40 的標籤要轉 90° 才不會被切掉（2026-12-03）
+  const frm = $('#nl-frame', el);
+  frm.addEventListener('load', () => {
+    try {
+      const w = frm.contentWindow; const orig = w.UI?.print; if (!orig || w.UI.print.zr) return;
+      const p = (title, html, css) => /@page\s*\{\s*size:\s*[\d.]+mm/.test(css || '') ? outPrint(title, String(w.PRINT_CSS || '').replace(/@page\s*\{[^}]*\}/g, '') + css, html) : orig(title, html, css);
+      p.zr = true; w.UI.print = p;
+    } catch (e) {}
+  });
   el.addEventListener('tab', ev => { if (ev.detail.key === 'lt') { ui.tab = tabOf(ev.detail.val); draw(el); } }, { once: true });
 }
 
