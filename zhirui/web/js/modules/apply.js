@@ -171,7 +171,7 @@ async function draw(el, f) {
         store.log('匯入', `${P.title || f}：${bulk.length} 筆（例如 ${bulk.slice(0, 3).map(x => x.label).join('；')}）`);
       }
       for (const x of docTodo) { if (bulk.length > 20 && bulk.includes(x)) continue; if (store.get(x.col, x.id)) continue; if (x.autoNo && !x.data.no) x.data.no = nextNo(x.autoNo, today());   // 單號留到寫入當下才取，才不會跟這段時間新開的單撞號
-        const lines =(x.data.lines || []).map(l => l.gid && !store.get('goods', l.gid) && newId[(P.newgoods || []).find(g => g.id === l.gid)?.code] ? { ...l, gid: newId[(P.newgoods || []).find(g => g.id === l.gid).code] } : l); await store.save(x.col, x.id, { ...x.data, lines, createdBy: x.data.createdBy || store.user.id }); store.log('匯入', `${x.label}（${P.title || f}）`); }
+        const lines =(x.data.lines || []).map(l => l.gid && !store.get('goods', l.gid) && newId[(P.newgoods || []).find(g => g.id === l.gid)?.code] ? { ...l, gid: newId[(P.newgoods || []).find(g => g.id === l.gid).code] } : l); await store.save(x.col, x.id, x.col === 'bills' || x.data.lines ? { ...x.data, lines, createdBy: x.data.createdBy || store.user.id } : { ...x.data }); store.log('匯入', `${x.label}（${P.title || f}）`); }
       let hN = 0; const hSkip = [];
       for (const h of P.hist || []) {
         const r = await api.hist({ q: h.no, limit: 50 });
