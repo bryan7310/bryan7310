@@ -164,7 +164,13 @@ async function draw(el, f) {
         const g = { ...store.get('goods', d.gid), dwg: { id: j.id, name: j.name, type: j.type, size: j.size, at: Date.now() } }; delete g.id;
         await store.save('goods', d.gid, g); store.log('上傳圖面', `商品「${g.name}」${j.name}（${P.title || f}）`); dwN++;
       }
-      for (const x of docTodo) { if (store.get(x.col, x.id)) continue; if (x.autoNo && !x.data.no) x.data.no = nextNo(x.autoNo, today());   // 單號留到寫入當下才取，才不會跟這段時間新開的單撞號
+      // 不是單據的大量資料（應收／應付總彙這種，沒有明細、不用取單號）：整批寫，一次 200 筆，日誌只記一行
+      const bulk = docTodo.filter(x => x.col !== 'bills' && !x.autoNo && !x.data.lines);
+      if (bulk.length > 20) {
+        for (let i = 0; i < bulk.length; i += 200) { ev.target.textContent = `寫入中… ${Math.min(i + 200, bulk.length)}／${bulk.length}`; await store.batch(bulk.slice(i, i + 200).filter(x => !store.get(x.col, x.id)).map(x => ({ col: x.col, id: x.id, data: { ...x.data } }))); }
+        store.log('匯入', `${P.title || f}：${bulk.length} 筆（例如 ${bulk.slice(0, 3).map(x => x.label).join('；')}）`);
+      }
+      for (const x of docTodo) { if (bulk.length > 20 && bulk.includes(x)) continue; if (store.get(x.col, x.id)) continue; if (x.autoNo && !x.data.no) x.data.no = nextNo(x.autoNo, today());   // 單號留到寫入當下才取，才不會跟這段時間新開的單撞號
         const lines =(x.data.lines || []).map(l => l.gid && !store.get('goods', l.gid) && newId[(P.newgoods || []).find(g => g.id === l.gid)?.code] ? { ...l, gid: newId[(P.newgoods || []).find(g => g.id === l.gid).code] } : l); await store.save(x.col, x.id, { ...x.data, lines, createdBy: x.data.createdBy || store.user.id }); store.log('匯入', `${x.label}（${P.title || f}）`); }
       let hN = 0; const hSkip = [];
       for (const h of P.hist || []) {
