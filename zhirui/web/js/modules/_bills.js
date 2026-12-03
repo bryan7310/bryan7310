@@ -242,12 +242,12 @@ function drawBill() {
     <div class="f"><label for="b-note">${ship ? '整張單備註（各行都沒填備註時，印在出貨單第一行最後一欄）' : '備註'}</label><textarea id="b-note" style="min-height:44px">${esc(e.note || '')}</textarea></div>
     ${e._err ? `<div class="err">${esc(e._err)}</div>` : ''}`;
   let footer = ship
-    ? `<div class="dd" id="prDD"><button class="btn" id="prMenu" aria-haspopup="true" aria-expanded="false">列印 ▾</button><div class="dd-menu" hidden><button class="btn" id="printHost" title="交給伺服器電腦直接印到 LQ-310 中一刀，不用選紙張">主機直接列印（中一刀）</button><button class="btn" id="printHostNa" title="主機直接列印，不印單價、金額">主機列印（不含金額）</button><button class="btn" id="printShip">列印出貨單</button><button class="btn" id="printShipPn" title="品名前加印客料號">料號列印</button><button class="btn" id="printShipNa">列印（不含金額）</button><button class="btn" id="printShipPnNa" title="品名前加印客料號，不印單價、金額">豐餘列印</button><button class="btn" id="printFm" title="客料號＋品名、數量、單價、金額、採購單號（放大）；品名太長拿掉材質和表面處理">豐民列印</button><button class="btn" id="printRy" title="照如陽舊系統的出貨單：客料號＋品名、單價、金額、採購單號">如陽列印</button>${e.type === 'SALE' ? '<button class="btn" id="printSq" title="照崧泉「訂單出貨憑證」的欄位重印">崧泉列印</button>' : ''}</div></div><button class="btn sm" id="shipFmt" title="調整出貨單格式">格式</button><button class="btn" id="lblBill" ${e.id ? '' : 'title="會先儲存這張單"'}>標籤</button>${e.type === 'SALE' ? `<button class="btn" id="stkAdj" title="明細多一欄「盤點後庫存」：填出貨後實際點到的數量，儲存這張單時庫存就改成那個數字">調整即時庫存</button><button class="btn" id="kerryBill" title="加進「嘉里託運」清單，到那裡確認後再送出">${e.kerry ? '嘉里 ' + esc(e.kerry.no || '已送') : e.kerryQ ? '已加入嘉里託運' : '嘉里託運'}</button>` : ''}<button class="btn danger" id="delBill" ${e.id ? '' : 'disabled title="還沒儲存的單據不用刪除"'}>刪除單據</button><span class="sp"></span><button class="btn" data-close>取消</button><button class="btn pri" id="saveBill">儲存</button>`
+    ? `<div class="dd" id="prDD"><button class="btn" id="prMenu" aria-haspopup="true" aria-expanded="false">列印 ▾</button><div class="dd-menu" hidden><button class="btn" id="printHost" title="交給伺服器電腦直接印到 LQ-310 中一刀，不用選紙張">主機直接列印（中一刀）</button><button class="btn" id="printHostNa" title="主機直接列印，不印單價、金額">主機列印（不含金額）</button><button class="btn" id="printShip">列印出貨單</button><button class="btn" id="printShipPn" title="品名前加印客料號">料號列印</button><button class="btn" id="printShipNa">列印（不含金額）</button><button class="btn" id="printShipPnNa" title="品名前加印客料號，不印單價、金額">豐餘列印</button><button class="btn" id="printFm" title="客料號＋品名、數量、單價、金額、採購單號（放大）；品名太長拿掉材質和表面處理">豐民列印</button><button class="btn" id="printRy" title="照如陽舊系統的出貨單：客料號＋品名、單價、金額、採購單號">如陽列印</button>${e.type === 'SALE' ? '<button class="btn" id="printSq" title="照崧泉「訂單出貨憑證」的欄位重印">崧泉列印</button>' : ''}</div></div><button class="btn sm" id="shipFmt" title="調整出貨單格式">格式</button><button class="btn" id="lblBill" ${e.id ? '' : 'title="會先儲存這張單"'}>標籤</button>${e.type === 'SALE' ? `<button class="btn" id="stkAdj" title="明細多一欄「盤點後庫存」：填出貨後實際點到的數量，儲存這張單時庫存就改成那個數字">調整即時庫存</button><button class="btn" id="kerryBill" title="加進「嘉里託運」清單，到那裡確認後再送出">${e.kerry ? '嘉里 ' + esc(e.kerry.no || '已送') : e.kerryQ ? '已加入嘉里託運' : '嘉里託運'}</button>` : ''}${e.type === 'SALE' ? '<button class="btn" id="toPO" title="用這張銷貨單的商品、數量開一張新採購單（廠商、單價空白，之後再填）">導入採購單</button>' : ''}<button class="btn danger" id="delBill" ${e.id ? '' : 'disabled title="還沒儲存的單據不用刪除"'}>刪除單據</button><span class="sp"></span><button class="btn" data-close>取消</button><button class="btn pri" id="saveBill">儲存</button>`
     : `${e.id ? `<button class="btn danger" id="delBill">刪除</button>` : ''}${e.id && T.doc ? `<button class="btn" id="faxBill">傳真</button><button class="btn" id="pdfBill" title="跟傳真同一份版面，存成 PDF 檔（下載到這台電腦）；有改過要先按儲存">輸出 PDF</button>` : ''}${e.id && (e.type === 'QUO' || e.type === 'PO' || e.type === 'PUR' || e.type === 'PRC') ? `<button class="btn" id="printBill">列印</button>` : ''}${e.id && e.type === 'QUO' && !e.toBill ? `<button class="btn" id="toSale">轉成銷貨單</button>` : ''}${e.src ? `<a class="btn" href="${esc(srcUrl(e.src))}" target="_blank" rel="noopener">看原始單</a>` : ''}${e.id && e.type === 'SO' ? `<button class="btn" id="soClose">${e.closed ? '重新打開' : '結案'}</button>${!e.closed && soLeft(e).length ? '<button class="btn pri" id="soShip">出貨（轉銷貨單）</button>' : ''}` : ''}${e.id && e.type === 'PO' && !e.received ? `<button class="btn" id="toPur">轉成進貨單</button>` : ''}<span class="sp"></span><button class="btn" data-close>取消</button><button class="btn pri" id="saveBill">儲存</button>`;
   const nav = navList(e.type); const pos = e.id ? nav.findIndex(b => b.id === e.id) : nav.length;
   let headExtra = T.lines ? `<button class="btn sm" id="navPrev" ${pos > 0 ? '' : 'disabled'} title="Alt+←">◀ 上一張</button><button class="btn sm" id="navNext" ${e.id && pos < nav.length - 1 ? '' : 'disabled'} title="Alt+→">下一張 ▶</button><button class="btn sm pri" id="saveBill2" title="Ctrl+S">儲存</button><button class="btn sm" id="dlgMax">${ls.get('zr.billMax', false) ? '還原' : '放大'}</button>` : '';
   if (dlg) dlg.close();
-  if (e.hist) footer = footer.replace(/<button[^>]*id="(delBill|stkAdj|faxBill|pdfBill|toSale|toPur)"[^>]*>[^<]*<\/button>/g, '');   // 歷史單據：不能刪除、調庫存、轉單
+  if (e.hist) footer = footer.replace(/<button[^>]*id="(delBill|stkAdj|faxBill|pdfBill|toSale|toPur|toPO)"[^>]*>[^<]*<\/button>/g, '');   // 歷史單據：不能刪除、調庫存、轉單
   if (e.hist) headExtra = headExtra.replace(/<button[^>]*id="nav(Prev|Next)"[^>]*>[^<]*<\/button>/g, '');
   dlg = modal({ title: `${e.id ? '' : '新增'}${T.name}${e.id ? ' ' + e.no : ''}${e.hist ? '（舊系統）' : ''}`, width: T.lines ? 1240 : 760, body, footer, headExtra, closeOnBg: false, onOpen: bindBill, onClose: () => { dlg = null; } });
   if (T.lines && ls.get('zr.billMax', false)) dlg.el.classList.add('max');
@@ -514,6 +514,7 @@ function bindBill(el, close) {
     K.kerryShip(cur, nb => { if (!nb || !edit || edit.id !== nb.id) return; if (nb.kerry) edit.kerry = nb.kerry; else delete edit.kerry; const btn = el.querySelector('#kerryBill'); if (btn) btn.textContent = nb.kerry ? '嘉里 ' + (nb.kerry.no || '已送') : '送嘉里'; }); }));
   el.querySelector('#soClose')?.addEventListener('click', async () => { const b = store.get('bills', e.id); if (!b) return; const { closed, ...rest } = b; await store.save('bills', e.id, e.closed ? rest : { ...b, closed: today() }); toast(e.closed ? '已重新打開' : '已結案'); close(); });
   el.querySelector('#toPur')?.addEventListener('click', () => convertBill(e, 'PUR', close));
+  el.querySelector('#toPO')?.addEventListener('click', () => { if (hasLines()) saveBill(close, saleToPO, false, null); });
   // 上一張／下一張、放大
   const go = async d => {
     if (e.hist) return;
@@ -741,7 +742,7 @@ async function saveBill(close, then, force, pre) {
   else if (!e.date) err = '請填單據日期';
   else if (!String(e.no).trim()) err = '請填單號';
   else if (!e.hist && store.list('bills').some(b => b.no === e.no.trim() && b.id !== e.id && b.type === e.type && !b.hist)) err = '單號重複';
-  else if (T.party && !e.cid && !(e.hist && e.cn)) err = `請選擇${T.party === 'C' ? '客戶' : '供應商'}`;
+  else if (T.party && !e.cid && !(e.hist && e.cn) && e.type !== 'PO') err = `請選擇${T.party === 'C' ? '客戶' : '供應商'}`;
   if (!err && T.lines && !T.doc && !e.wid && !e.hist) err = '請選擇倉庫';
   if (!err && T.transfer && (!e.toWid || e.toWid === e.wid)) err = '調入倉庫要和調出倉庫不同';
   if (!err && T.lines) {
@@ -754,7 +755,7 @@ async function saveBill(close, then, force, pre) {
   if (!err && T.money && !T.lines && !e.aid) err = '請選擇結算帳戶';
   if (err) { e._err = err; if (T.lines && !e.lines.length) e.lines.push({ gid: '', qty: '', price: '' }); drawBill(); toast('無法儲存：' + err); return; }
   // 澤發的新採購單／進貨單：儲存時要選「大陳」或「小陳」，選的寫進備註最前面（2026-12-02 使用者要的）；備註已經有寫就不問
-  if (!e.id && !e.hist && WHO_ASK.types.includes(e.type) && (C.ct[e.cid]?.name || '').includes(WHO_ASK.sup) && !WHO_ASK.opts.some(o => String(e.note || '').includes(o))) {
+  if ((!e.id || !store.get('bills', e.id)?.cid) && !e.hist && WHO_ASK.types.includes(e.type) && (C.ct[e.cid]?.name || '').includes(WHO_ASK.sup) && !WHO_ASK.opts.some(o => String(e.note || '').includes(o))) {
     const who = await new Promise(res => modal({ title: `${WHO_ASK.sup}：這張${T.name}是哪一位的？`, width: 420, body: '<div>選了會寫在備註最前面。</div>',
       footer: `<button class="btn" data-close>回去修改</button><span class="sp"></span>${WHO_ASK.opts.map(o => `<button class="btn pri" data-who="${o}" style="min-width:6em">${o}</button>`).join('')}`,
       onOpen: (m, cl) => m.querySelectorAll('[data-who]').forEach(b => b.onclick = () => { res(b.dataset.who); cl(); }), onClose: () => res('') }));
@@ -856,6 +857,12 @@ function lastWt(gid, exclude) {
     for (const b of store.list('bills')) for (const l of b.lines || []) { if (!l.gid || !(+l.wt > 0)) continue; const o = LW.get(l.gid); const k = (b.date || '') + (b.updatedAt || 0); if (!o || k > o.k) LW.set(l.gid, { w: +l.wt, k, id: b.id }); }
   }
   const o = LW.get(gid); return o && o.id !== exclude ? o.w : (o ? o.w : 0);
+}
+/** 銷貨單導入採購單：商品、數量帶過去，廠商、單價空白（之後再選、再填）；銷貨單存好才轉 */
+function saleToPO(src) {
+  const lines = (src.lines || []).filter(l => l.txt === undefined && (l.gid || l.n) && +l.qty > 0).map(l => ({ ...(l.gid ? { gid: l.gid } : { n: l.n }), qty: l.qty, price: '', ...(l.unit ? { unit: l.unit } : {}), ...(l.rate ? { rate: l.rate } : {}), ...(l.u ? { u: l.u } : {}) }));
+  if (!lines.length) return toast('這張銷貨單沒有商品');
+  setTimeout(() => openBill('PO', null, null, { cid: '', lines, note: `由銷貨單 ${src.no}（${cname(src.cid)}）導入`, fromSale: src.id }), 0);
 }
 async function convertBill(src, type, close) {
   const d = today();

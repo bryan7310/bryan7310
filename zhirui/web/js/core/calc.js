@@ -320,7 +320,7 @@ export function qtyHist(kind, cid, gid, exclude) {
   return { mine: cid ? pick(kind + '|' + cid + '|' + gid) : [], all: pick(kind + '|' + gid) };
 }
 export function unitPrice(g, type, unit) {
-  const sale = type === 'SALE' || type === 'SALE_RET' || type === 'QUO' || type === 'SO'; if (type === 'TRANSFER' || type === 'OUT') return '';
+  const sale = type === 'SALE' || type === 'SALE_RET' || type === 'QUO' || type === 'SO'; if (type === 'TRANSFER' || type === 'OUT' || type === 'PO') return '';   // 採購單不帶單價，要的時候自己填（2026-12-03 使用者要的）
   const base = +(sale ? g.salePrice : g.purPrice) || 0;
   if (unit === 'a') { const ap = +(sale ? g.asale : g.apur) || 0; return ap || (base ? Math.round(base * (+g.arate || 1) * 100) / 100 : ''); }
   return base || '';

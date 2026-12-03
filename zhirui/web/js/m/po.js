@@ -1,4 +1,4 @@
-// 手機版：採購單、詢價單、報價單（同一頁，見 KINDS）＋傳真＋存成 PDF。廠商、品項（數量×單價，預設上次進價）、希望交期、小計、稅、總計；
+// 手機版：採購單、詢價單、報價單（同一頁，見 KINDS）＋傳真＋存成 PDF。廠商、品項（數量×單價；報價單預設上次成交價，採購單、詢價單不帶單價）、希望交期、小計、稅、總計；
 // 存成跟電腦版一樣的採購單（單號 PO＋日期＋流水號），傳真交給伺服器上現有的傳真小幫手（faxjobs，跟電腦版「自動傳真」同一條路）。
 import { esc, fmt, fmtQ, today, uid, ls, qTerms, matchQ, slash, addDays } from '../core/util.js';
 import { api } from '../core/api.js';
@@ -40,7 +40,7 @@ export function suggestSup(gid) {
 }
 /** 預設單價：這家廠商最近的進價 → 任何廠商最近的進價 → 商品進價（每 1 個商品單位） */
 function priceFor(l, cid) {
-  if (K.type === 'RFQ') { l.price = ''; l.hint = ''; l.ap = true; return; }   // 詢價單：單價是要問廠商的，不填
+  if (K.type === 'RFQ' || K.type === 'PO') { l.price = ''; l.hint = ''; l.ap = true; return; }   // 詢價單：單價是要問廠商的，不填；採購單也不帶單價，要的時候自己填（2026-12-03）
   if (K.party === 'C') {   // 報價單：這個客戶上次成交價 → 商品售價
     const x = cid ? lastSale(cid, l.gid, load().date) : null;
     if (x) { l.price = x.price; if (x.u) l.u = x.u; else delete l.u; l.hint = `上次 ${p4(x.price)}${x.u ? '/' + x.u : ''}（${slash(x.date)}）`; }
