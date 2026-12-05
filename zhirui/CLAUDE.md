@@ -45,7 +45,7 @@
 | 傳真（發出／收到） | `#faxes`、`#faxin` | `faxes.js`、`faxin.js`；`server/fax_helper.py` |
 | 電子信箱 | `#email` | `email.js`、`server/zrmail.py`；App `m/email.js` |
 | AI 助理、拍照辨識、AI 費用 | `#assistant`；App 上傳 | `assistant.js`、`m/upload.js`；`server/app.py` |
-| 螺絲圖面 | `#drawing` | `drawing.js` |
+| 圖面繪製（原「螺絲圖面」）：一句話出圖（DXF／PDF／PNG、滑鼠拖曳調尺寸）、手動繪圖 | `#drawing`、`#drawing/manual` | `drawing.js`（分頁＋舊的手動繪圖 `legacy/drawing.html`）、`screwdraw.js`（一句話出圖）；伺服器 `/api/screwdraw` 呼叫主機上的 `D:\AI\螺絲繪圖\螺絲繪圖.py`（自己的 venv，不在這個 repo；規格表、設定、互動範本都在那裡），圖放暫存資料夾保留一天 |
 | 常用網站 | `#links` | `links.js` |
 | 設定、備份、外觀、帳號、操作日誌 | 設定備份 `#settings` | `settings.js` |
 | 改前改後、異動紀錄、誰改了什麼 | 設定備份 › 操作日誌 › 改前改後（只有管理者） | `modules/audit.js`；伺服器 `db.py` 的 `_audit`／`audit_diff`（每次存檔比對新舊，存 audit 表，不進同步；刪除留整份舊資料）、`/api/audit` |

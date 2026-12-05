@@ -34,6 +34,7 @@ import re
 import secrets
 import shutil
 import sys
+import tempfile
 import threading
 import time
 import traceback
@@ -140,6 +141,86 @@ PRINT_HELPER = {}
 # 小幫手還是舊版或沒在跑時，伺服器自己用 Edge 轉。工作只放在記憶體，不寫進資料庫。
 PDF_JOBS = {}
 PDF_LOCK = threading.Lock()
+
+
+# ---------- 圖面繪製：呼叫主機上的螺絲繪圖程式（D:\AI\螺絲繪圖，自己的 venv），一句話出 DXF／PDF／PNG ----------
+SCREW_DIR = os.environ.get('ZR_SCREWDRAW') or r'D:\AI\螺絲繪圖'
+SCREW_FILES = {'png': ('.png', 'image/png'), 'pdf': ('.pdf', 'application/pdf'), 'dxf': ('.dxf', 'application/dxf'),
+               'lc': ('（LibreCAD）.dxf', 'application/dxf'), 'html': ('.html', 'text/html; charset=utf-8'),
+               'step': ('.step', 'application/octet-stream')}
+
+
+def screw_tmp():
+    d = os.path.join(tempfile.gettempdir(), 'zr_screwdraw')
+    os.makedirs(d, exist_ok=True)
+    return d
+
+
+def screw_file(sid, key):
+    """回傳 (路徑, 檔名, 類型)；找不到回 None。sid 只能是 16 碼十六進位，key 只能是 SCREW_FILES 裡的。"""
+    if not re.fullmatch(r'[0-9a-f]{16}', sid or '') or key not in SCREW_FILES:
+        return None
+    d = os.path.join(screw_tmp(), sid)
+    ext, ctype = SCREW_FILES[key]
+    lc = SCREW_FILES['lc'][0]
+    for n in (os.listdir(d) if os.path.isdir(d) else []):
+        if n.endswith(ext) and not (key == 'dxf' and n.endswith(lc)):
+            return os.path.join(d, n), n, ctype
+    return None
+
+
+def screw_draw(b):
+    py = os.path.join(SCREW_DIR, 'venv', 'Scripts', 'python.exe')
+    prog = os.path.join(SCREW_DIR, '螺絲繪圖.py')
+    if not (os.path.isfile(py) and os.path.isfile(prog)):
+        raise RuntimeError('這台主機沒有螺絲繪圖程式（%s）' % SCREW_DIR)
+    text = re.sub(r'\s+', ' ', str(b.get('text') or '')).strip()
+    if not text or len(text) > 200 or text.startswith('-'):
+        raise ValueError('請輸入頭型、規格、長度，例如：六角螺絲 M10x50 鍍鋅')
+    root = screw_tmp()
+    for n in os.listdir(root):          # 一天前出的圖清掉
+        p = os.path.join(root, n)
+        try:
+            if time.time() - os.path.getmtime(p) > 86400:
+                shutil.rmtree(p, ignore_errors=True)
+        except OSError:
+            pass
+    sid = secrets.token_hex(8)
+    out = os.path.join(root, sid)
+    os.makedirs(out)
+    args = [py, '-X', 'utf8', prog, text, '--out', out, '--json', '--style', 'B' if b.get('style') == 'B' else 'A']
+    for k in ('no', 'cust', 'client'):
+        v = re.sub(r'\s+', ' ', str(b.get(k) or '')).strip()[:60]
+        if v:
+            args.append('--%s=%s' % (k, v))
+    if b.get('step'):
+        args.append('--step')
+    if b.get('notol'):
+        args.append('--notol')
+    try:
+        r = subprocess.run(args, capture_output=True, timeout=180, cwd=SCREW_DIR,
+                           creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+    except subprocess.TimeoutExpired:
+        shutil.rmtree(out, ignore_errors=True)
+        raise RuntimeError('畫太久了（超過 3 分鐘），請再試一次')
+    so = r.stdout.decode('utf-8', 'replace')
+    info = None
+    for ln in so.splitlines():
+        if ln.startswith('{'):
+            try:
+                info = json.loads(ln)
+            except ValueError:
+                pass
+    if r.returncode != 0 or not info:
+        shutil.rmtree(out, ignore_errors=True)
+        se = r.stderr.decode('utf-8', 'replace').strip()
+        if 'Traceback' in se or not se:
+            raise RuntimeError('繪圖程式出錯：' + (se.splitlines()[-1] if se else '沒有輸出'))
+        raise ValueError(se[-400:])
+    info['id'] = sid
+    info['files'] = [k for k in SCREW_FILES if screw_file(sid, k)]
+    info['note'] = [ln for ln in so.splitlines() if ln.startswith('（')]
+    return info
 
 
 def make_pdf(html):
@@ -770,6 +851,21 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_json({'ok': False, 'msg': msg})
             r = self.state.db.optimize()
             return self.send_json(dict(r, backup=msg, msg='資料庫檢查發現問題，未整理：' + r['check'] if not r['ok'] else '已優化'))
+        if path == '/api/screwdraw' and method == 'POST':
+            try:
+                return self.send_json(screw_draw(body or {}))
+            except ValueError as e:
+                return self.error(str(e))
+            except Exception as e:
+                return self.error(str(e), 500)
+        if path == '/api/screwdraw/file' and method == 'GET':
+            hit = screw_file(q('id', ''), q('f', ''))
+            if not hit:
+                return self.error('找不到檔案（圖只保留一天，請重畫）', 404)
+            with open(hit[0], 'rb') as f:
+                data = f.read()
+            return self.send_bytes(data, hit[2], headers={
+                'Content-Disposition': "%s; filename*=UTF-8''%s" % ('attachment' if q('dl') else 'inline', quote(hit[1]))})
         if path == '/api/pdf' and method == 'POST':
             html = str((body or {}).get('html') or '')
             if not html.strip() or len(html) > 2 * 1024 * 1024:
