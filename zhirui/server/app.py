@@ -858,6 +858,15 @@ class Handler(BaseHTTPRequestHandler):
                 return self.error(str(e))
             except Exception as e:
                 return self.error(str(e), 500)
+        if path == '/api/screwdraw/read' and method == 'POST':
+            try:
+                r = screw_read(self.state.data_dir, (body or {}).get('image'))
+            except OcrError as e:
+                return self.error(str(e), e.status)
+            except Exception as e:
+                return self.error('AI 讀圖失敗：%s' % e, 500)
+            sys.stderr.write('screwdraw/read %s %s\n' % (r['provider'], me))
+            return self.send_json(r)
         if path == '/api/screwdraw/file' and method == 'GET':
             hit = screw_file(q('id', ''), q('f', ''))
             if not hit:
@@ -1696,6 +1705,93 @@ def _ocr_raw(data_dir, data_url):
     sys.stderr.write('ocr/check %s in=%s out=%s\n' % (out.get('model'), u.get('input_tokens'), u.get('output_tokens')))
     ai_log('check', out.get('model'), u.get('input_tokens'), u.get('output_tokens'), u.get('cache_read_input_tokens'), u.get('cache_creation_input_tokens'))
     return fields
+
+
+# ---------- 圖面繪製 › 匯入圖檔：把客戶圖面／手繪圖交給 AI 讀出頭型和尺寸（使用者在頁面上按了「用 AI 讀」才會送出去） ----------
+SCREW_READ_KEYS = {
+    'head': '頭型，只能是：六角螺絲、圓柱頭內六角、皿頭內六角、圓頭內六角、圓頭十字、皿頭十字、大扁頭十字、六角鐵板牙、六角華司面鐵板牙；都不像就空字串',
+    'size': '螺紋規格，例如 M6、M8、1/4、5/16；看不出來空字串',
+    'L': '長度（mm，數字；皿頭連頭算）',
+    'dk': '頭部直徑（mm）；六角頭不要填',
+    'k': '頭高或頭厚（mm）',
+    's': '六角頭的對邊，或內六角孔的對邊（mm）',
+    't': '內六角孔或十字槽的深度（mm）',
+    'b': '牙長（mm）；全牙就空字串',
+    'dc': '華司面／突緣的直徑（mm）；沒有就空字串',
+    'full': '全牙填「全牙」、半牙填「半牙」、看不出來空字串',
+    'mat': '材質、強度、表面處理，照圖上寫的（例如 白鐵、12.9級 鍍黑鋅）；沒寫空字串',
+    'note': '圖上其他重要的字（客戶料號、圖號、特殊要求），一句話；沒有空字串',
+}
+SCREW_READ_PROMPT = ('你在幫台灣的螺絲貿易商看螺絲的工程圖或手繪草圖，把畫的是哪一種螺絲、各個尺寸讀出來。'
+                     '尺寸一律換成 mm 的數字（只寫數字，不要單位和公差）；圖上沒有標、看不清楚的一律填空字串，不要猜、不要用標準值補。'
+                     '只回傳一個 JSON 物件，值全部是字串，鍵與說明如下：' + json.dumps(SCREW_READ_KEYS, ensure_ascii=False))
+SCREW_READ_SCHEMA = {'type': 'object', 'additionalProperties': False, 'required': list(SCREW_READ_KEYS),
+                     'properties': {k: {'type': 'string', 'description': v} for k, v in SCREW_READ_KEYS.items()}}
+
+
+def screw_read(data_dir, data_url):
+    """data_url：data:image/...;base64,... → {'fields': {head,size,L,…}, 'provider': 'gemini'|'claude'|'mock'}"""
+    def clean(d, prov):
+        d = d if isinstance(d, dict) else {}
+        return {'fields': {k: re.sub(r'\s+', ' ', str(d.get(k) if d.get(k) is not None else '')).strip()[:80] for k in SCREW_READ_KEYS},
+                'provider': prov}
+    mock = os.environ.get('ZR_SCREW_MOCK')
+    if mock:
+        with open(mock, encoding='utf-8') as f:
+            return clean(json.load(f), 'mock')
+    ai_budget(data_dir)
+    m = re.match(r'^data:(image/(?:jpeg|png|webp|gif));base64,(.+)$', str(data_url or ''), re.S)
+    if not m:
+        raise OcrError('沒有收到圖片')
+    media, b64 = m.group(1), m.group(2).strip()
+    if len(b64) > 12 * 1024 * 1024:
+        raise OcrError('圖片太大，請縮小後再試')
+    cfg = ai_cfg(data_dir)
+    ask = '請讀這張螺絲圖面，只回傳 JSON。'
+    if cfg['provider'] == 'gemini':
+        key = cfg.get('gemini_api_key') or ''
+        if not key:
+            raise OcrError('還沒設定 Gemini API 金鑰：請到「設定備份 → AI 辨識」貼上', 409)
+        model = cfg['gemini_model']
+        req = {'systemInstruction': {'parts': [{'text': SCREW_READ_PROMPT}]},
+               'contents': [{'role': 'user', 'parts': [{'inlineData': {'mimeType': media, 'data': b64}}, {'text': ask}]}],
+               'generationConfig': {'responseMimeType': 'application/json', 'temperature': 0}}
+        code, out = _http_json('https://generativelanguage.googleapis.com/v1beta/models/%s:generateContent' % model,
+                               {'x-goog-api-key': key}, req, 'Gemini')
+        if code != 200:
+            msg = ((out.get('error') or {}).get('message') or '')
+            if code == 429:
+                raise OcrError('Gemini 免費額度用完或太頻繁，請稍後再試：' + msg, 502)
+            raise OcrError('Gemini 回應 %d：%s' % (code, msg), 502)
+        cands = out.get('candidates') or []
+        if not cands:
+            raise OcrError('Gemini 沒有回傳結果', 502)
+        text = ''.join(p.get('text', '') for p in ((cands[0].get('content') or {}).get('parts') or []))
+        u = out.get('usageMetadata') or {}
+        ai_log('screwread', model, u.get('promptTokenCount'), u.get('candidatesTokenCount'))
+        return clean(_parse_json_text(text), 'gemini')
+    key = cfg.get('anthropic_api_key') or ''
+    if not key:
+        raise OcrError('還沒設定 Claude（Anthropic）API 金鑰：請到「設定備份 → AI 辨識」貼上', 409)
+    req = {'model': AI_MODEL, 'max_tokens': 8192, 'system': SCREW_READ_PROMPT,
+           'output_config': {'format': {'type': 'json_schema', 'schema': SCREW_READ_SCHEMA}},
+           'messages': [{'role': 'user', 'content': [
+               {'type': 'image', 'source': {'type': 'base64', 'media_type': media, 'data': b64}},
+               {'type': 'text', 'text': ask}]}]}
+    code, out = _http_json('https://api.anthropic.com/v1/messages', {'x-api-key': key, 'anthropic-version': '2026-10-21'}, req, 'Claude')
+    if code != 200:
+        msg = ((out.get('error') or {}).get('message') or '')
+        if code in (401, 403):
+            raise OcrError('AI 金鑰無效或沒有權限：' + msg, 502)
+        if code == 429:
+            raise OcrError('AI 服務暫時忙碌（額度或速率限制），請稍後再試', 502)
+        raise OcrError('AI 服務回應 %d：%s' % (code, msg), 502)
+    if out.get('stop_reason') == 'refusal':
+        raise OcrError('AI 拒絕處理這張圖片', 502)
+    text = ''.join(b.get('text', '') for b in out.get('content', []) if b.get('type') == 'text')
+    u = out.get('usage') or {}
+    ai_log('screwread', out.get('model'), u.get('input_tokens'), u.get('output_tokens'), u.get('cache_read_input_tokens'), u.get('cache_creation_input_tokens'))
+    return clean(_parse_json_text(text), 'claude')
 
 
 # ---------- AI 助理：瀏覽器跑工具（查資料、擬單據），伺服器只負責呼叫 Claude（金鑰不出伺服器） ----------
