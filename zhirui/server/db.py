@@ -46,7 +46,56 @@ CREATE INDEX IF NOT EXISTS hist_no ON hist_bills(no);
 CREATE TABLE IF NOT EXISTS hist_lines(
   bill_id TEXT NOT NULL, gid TEXT, type TEXT, date TEXT, cid TEXT, qty REAL, price REAL, u TEXT, memo TEXT);
 CREATE INDEX IF NOT EXISTS hist_lines_gid ON hist_lines(gid, date);
+-- 改前改後紀錄（每次修改記哪幾欄從什麼改成什麼；刪除留整份舊資料）。不進同步，用 /api/audit 查
+CREATE TABLE IF NOT EXISTS audit(
+  seq INTEGER PRIMARY KEY AUTOINCREMENT, ts INTEGER NOT NULL, uid TEXT, col TEXT NOT NULL, docid TEXT NOT NULL,
+  action TEXT NOT NULL, changes TEXT);
+CREATE INDEX IF NOT EXISTS audit_doc ON audit(col, docid, ts);
+CREATE INDEX IF NOT EXISTS audit_ts ON audit(ts);
 """
+
+AUDIT_SKIP_COLS = {'logs', 'faxjobs', 'printjobs', 'drafts', 'uploads'}   # 這些不記改前改後（量大或只是暫存）
+AUDIT_SKIP_KEYS = {'_by', 'updatedAt', 'updatedBy', 'id'}
+AUDIT_MAX_FIELDS = 300
+AUDIT_MAX_LEN = 300
+
+
+def _audit_flat(v, p, out):
+    if isinstance(v, dict):
+        for k, x in v.items():
+            if not p and k in AUDIT_SKIP_KEYS:
+                continue
+            _audit_flat(x, f'{p}.{k}' if p else str(k), out)
+    elif isinstance(v, list) and v and all(isinstance(x, (dict, list)) for x in v):
+        for i, x in enumerate(v):
+            _audit_flat(x, f'{p}[{i}]', out)
+    else:
+        out[p] = v
+
+
+def _audit_val(v):
+    if isinstance(v, (list, dict)):
+        v = json.dumps(v, ensure_ascii=False, separators=(',', ':'))
+    if isinstance(v, str) and len(v) > AUDIT_MAX_LEN:
+        v = v[:AUDIT_MAX_LEN] + '…'
+    return v
+
+
+def audit_diff(old, new):
+    """兩份文件比對，回傳 {欄位路徑: [改前, 改後]}；lines[2].price 這種路徑代表第 3 行的單價"""
+    a, b = {}, {}
+    _audit_flat(old or {}, '', a)
+    _audit_flat(new or {}, '', b)
+    out = {}
+    for k in list(a.keys()) + [k for k in b if k not in a]:
+        x, y = a.get(k), b.get(k)
+        if x == y or (x in (None, '') and y in (None, '')):
+            continue
+        out[k] = [_audit_val(x), _audit_val(y)]
+        if len(out) >= AUDIT_MAX_FIELDS:
+            out['…'] = ['', '欄位太多，只記前 %d 欄' % AUDIT_MAX_FIELDS]
+            break
+    return out
 
 
 class DB:
@@ -115,6 +164,8 @@ class DB:
                 for op in ops:
                     col, id = op['col'], op['id']
                     ver = self._bump()
+                    if col not in AUDIT_SKIP_COLS:
+                        self._audit(col, id, op, uid, ts)
                     if op.get('delete'):
                         self.conn.execute(
                             'INSERT INTO docs(col,id,data,ver,ts,deleted) VALUES(?,?,?,?,?,1) '
@@ -138,6 +189,46 @@ class DB:
                 raise
             self.cond.notify_all()
         return out
+
+    def _audit(self, col, id, op, uid, ts):
+        """在同一個交易裡記改前改後；出錯也不擋住正常存檔"""
+        try:
+            row = self.conn.execute('SELECT data, deleted FROM docs WHERE col=? AND id=?', (col, id)).fetchone()
+            old = json.loads(row[0]) if row and not row[1] else None
+            if op.get('delete'):
+                if old is None:
+                    return
+                action, ch = 'delete', {'_old': old}
+            elif old is None:
+                action, ch = ('restore' if row else 'create'), None
+            else:
+                ch = audit_diff(old, op['data'])
+                if not ch:
+                    return
+                action = 'update'
+            self.conn.execute('INSERT INTO audit(ts,uid,col,docid,action,changes) VALUES(?,?,?,?,?,?)',
+                              (ts, uid, col, id, action, json.dumps(ch, ensure_ascii=False, separators=(',', ':')) if ch is not None else None))
+        except Exception as e:   # noqa: BLE001
+            import sys
+            sys.stderr.write('audit error %s/%s: %s\n' % (col, id, e))
+
+    def audit_query(self, col=None, docid=None, uid=None, frm=None, to=None, action=None, limit=200, offset=0):
+        sql, args = 'SELECT seq, ts, uid, col, docid, action, changes FROM audit WHERE 1=1', []
+        for k, v in (('col', col), ('docid', docid), ('uid', uid), ('action', action)):
+            if v:
+                sql += f' AND {k}=?'
+                args.append(v)
+        if frm:
+            sql += ' AND ts>=?'
+            args.append(int(frm))
+        if to:
+            sql += ' AND ts<?'
+            args.append(int(to))
+        with self.lock:
+            total = self.conn.execute(sql.replace('seq, ts, uid, col, docid, action, changes', 'COUNT(*)'), args).fetchone()[0]
+            rows = self.conn.execute(sql + ' ORDER BY seq DESC LIMIT ? OFFSET ?', args + [limit, offset]).fetchall()
+        return {'total': total, 'rows': [{'seq': r[0], 'ts': r[1], 'uid': r[2], 'col': r[3], 'id': r[4], 'action': r[5],
+                                          'changes': json.loads(r[6]) if r[6] else None} for r in rows]}
 
     def changes_since(self, since, limit=20000):
         with self.lock:

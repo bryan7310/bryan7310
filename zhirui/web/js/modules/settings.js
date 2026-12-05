@@ -8,8 +8,9 @@ import { setTheme, getTheme, setSkin, getSkin } from '../app.js';
 import { PROC_DEFAULT, PROC_NAMES, procMap, isLot, qqMult } from '../core/proccost.js';
 import { calc } from '../core/calc.js';
 import { INV_FONTS } from './invoices.js';
+import { auditPanel } from './audit.js';
 
-const ui = { tab: 'company' };
+const ui = { tab: 'company', logMode: 'log' };
 const TABS = [['company', '公司資料'], ['users', '帳號'], ['backup', '備份'], ['health', '每週檢查'], ['print', '套印與顯示'], ['ai', 'AI 辨識'], ['vision', '自有辨識'], ['aicost', 'AI 費用'], ['proc', '加工成本'], ['logs', '操作日誌']];
 export default {
   id: 'settings', name: '設定備份', group: '管理', icon: 'settings',
@@ -120,10 +121,18 @@ async function draw(el) {
       try { await api.post('/api/ai', body); toast('已儲存'); draw(el); } catch (e) { toast(e.message); }
     };
     $('#aiClear', box).onclick = async () => { if (!await confirm(`清除 ${prov === 'gemini' ? 'Gemini' : 'Claude'} 的金鑰？`, { danger: true, ok: '清除' })) return; try { await api.post('/api/ai', { provider: prov, key: '', clear: true }); toast('已清除'); draw(el); } catch (e) { toast(e.message); } };
+  } else if (ui.tab === 'logs' && ui.logMode === 'audit') {
+    box.innerHTML = `<div class="tools">${tabs('lgm', [['log', '操作日誌'], ['audit', '改前改後']], 'audit')}</div><div id="auWrap" style="display:grid;gap:8px"></div>`;
+    box.querySelector('[data-tabs=lgm]').addEventListener('tab', ev => { ev.stopPropagation(); ui.logMode = ev.detail.val; draw(el); });
+    auditPanel(box.querySelector('#auWrap'));
   } else if (ui.tab === 'logs') {
     const logs = store.list('logs').sort((a, b) => (b.at || 0) - (a.at || 0)).slice(0, 300);
     const who = id => store.users.find(u => u.id === id)?.name || '';
     box.innerHTML = `<div class="tw"><table><thead><tr><th>時間</th><th>誰</th><th>動作</th><th>內容</th></tr></thead><tbody>${logs.map(l => `<tr><td class="nowrap muted">${l.at ? new Date(l.at).toLocaleString('zh-TW', { hour12: false }) : ''}</td><td>${esc(l.who || who(l.uid))}</td><td><span class="pill">${esc(l.action)}</span></td><td>${esc(l.what)}</td></tr>`).join('') || '<tr><td colspan="4" class="muted">還沒有紀錄</td></tr>'}</tbody></table></div>`;
+    if (store.user.role === 'admin') {
+      box.insertAdjacentHTML('afterbegin', `<div class="tools">${tabs('lgm', [['log', '操作日誌'], ['audit', '改前改後']], 'log')}</div>`);
+      box.querySelector('[data-tabs=lgm]').addEventListener('tab', ev => { ev.stopPropagation(); ui.logMode = ev.detail.val; draw(el); });
+    }
   }
 }
 

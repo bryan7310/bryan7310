@@ -683,6 +683,11 @@ class Handler(BaseHTTPRequestHandler):
                     return self.error('操作日誌只能新增，不能修改或刪除', 403)
             res = db.batch(ops, me['id'])
             return self.send_json({'ok': True, 'ver': db.ver, 'results': res})
+        if path == '/api/audit' and method == 'GET':   # 改前改後紀錄（只有管理者看得到）
+            if me.get('role', 'admin') != 'admin':
+                return self.error('只有管理者帳號可以看改前改後紀錄', 403)
+            return self.send_json(db.audit_query(col=q('col'), docid=q('id'), uid=q('uid'), frm=q('from'), to=q('to'), action=q('action'),
+                                                 limit=min(int(q('limit', 200) or 200), 1000), offset=int(q('offset', 0) or 0)))
         if path == '/api/hist':
             r = db.hist_query(cid=q('cid'), gid=q('gid'), type=q('type'), q=q('q'), frm=q('from'), to=q('to'),
                               limit=min(int(q('limit', 200)), 1000), offset=int(q('offset', 0)))
