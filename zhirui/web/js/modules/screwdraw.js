@@ -4,7 +4,7 @@ import { esc } from '../core/util.js';
 import { api } from '../core/api.js';
 import { toast } from '../core/ui.js';
 
-const HEADS = ['六角螺絲', '圓柱頭內六角', '皿頭內六角', '圓頭內六角', '圓頭十字', '皿頭十字', '大扁頭十字'];
+const HEADS = ['六角螺絲', '圓柱頭內六角', '皿頭內六角', '圓頭內六角', '圓頭十字', '皿頭十字', '大扁頭十字', '六角鐵板牙', '六角華司面鐵板牙'];
 const SIZES = ['M3', 'M4', 'M5', 'M6', 'M8', 'M10', 'M12', 'M14', 'M16', 'M18', 'M20', 'M22', 'M24', '1/4', '5/16', '3/8', '7/16', '1/2', '5/8', '3/4', '7/8', '1'];
 const st = { text: '', style: 'A', no: '', cust: '', client: '', step: false, res: null, busy: false, err: '' };
 let box = null;
